@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { CallRecord } from '@/lib/types';
+
+export async function GET(req: NextRequest) {
+  const calls = db.getCalls();
+  return NextResponse.json({ calls });
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const newCall: CallRecord = {
+      id: `CALL-${Math.floor(1000 + Math.random() * 9000)}`,
+      accountId: body.accountId,
+      debtorName: body.debtorName,
+      startTime: body.startTime || new Date().toISOString(),
+      durationSeconds: body.durationSeconds || 120,
+      status: body.status || 'COMPLETED',
+      disposition: body.disposition || 'PROMISE_TO_PAY',
+      sentiment: body.sentiment || 'POSITIVE',
+      complianceScore: body.complianceScore || 99,
+      miniMirandaPassed: body.miniMirandaPassed !== undefined ? body.miniMirandaPassed : true,
+      transcript: body.transcript || [],
+      summary: body.summary || 'Call handled by AI Voice Agent.',
+      amountPromised: body.amountPromised,
+      promisedDate: body.promisedDate
+    };
+
+    db.addCall(newCall);
+
+    if (body.disposition === 'PROMISE_TO_PAY' && body.amountPromised && body.promisedDate) {
+      db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit');
+    }
+
+    return NextResponse.json(newCall, { status: 201 });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+}

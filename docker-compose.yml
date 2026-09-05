@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  crm:
+    build:
+      context: ./crm
+      dockerfile: Dockerfile
+    container_name: apex-collection-crm
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-secret}
+      - LIVEKIT_URL=${LIVEKIT_URL:-ws://localhost:7880}
+      - NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}
+    volumes:
+      - ./crm/data:/app/data
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/campaigns"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  agent:
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
+    container_name: apex-voice-agent
+    restart: unless-stopped
+    depends_on:
+      crm:
+        condition: service_healthy
+    environment:
+      - LIVEKIT_URL=${LIVEKIT_URL:-ws://crm:7880}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-secret}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
+      - CRM_API_BASE_URL=http://crm:3000/api
+    networks:
+      - apex-network
+
+networks:
+  apex-network:
+    driver: bridge

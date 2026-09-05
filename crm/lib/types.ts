@@ -1,0 +1,102 @@
+export type DpdBucket = '30_DPD' | '60_DPD' | '90_DPD' | '120_PLUS_CHARGE_OFF';
+
+export type AccountStatus =
+  | 'ACTIVE'
+  | 'PROMISE_TO_PAY'
+  | 'INSTALLMENT_PLAN'
+  | 'SETTLED'
+  | 'DISPUTED'
+  | 'HARDSHIP_HOLD'
+  | 'UNREACHABLE';
+
+export interface Note {
+  id: string;
+  text: string;
+  date: string;
+  author: string;
+}
+
+export interface PaymentPlan {
+  monthlyAmount: number;
+  months: number;
+  startDate: string;
+  remainingBalance: number;
+}
+
+export interface PromiseToPay {
+  amount: number;
+  date: string;
+  method: string;
+  status: 'PENDING' | 'KEPT' | 'BROKEN';
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  originalCreditor: string;
+  accountNumber: string;
+  originalBalance: number;
+  currentBalance: number;
+  daysPastDue: number;
+  bucket: DpdBucket;
+  status: AccountStatus;
+  riskScore: number;
+  maxDiscountPercent: number;
+  assignedCampaign?: string;
+  lastContactDate?: string;
+  nextActionDate?: string;
+  notes: Note[];
+  paymentPlan?: PaymentPlan;
+  promiseToPay?: PromiseToPay;
+}
+
+export type CallDisposition =
+  | 'PROMISE_TO_PAY'
+  | 'SETTLEMENT_OFFERED'
+  | 'PAYMENT_PLAN'
+  | 'DISPUTE_RAISED'
+  | 'HARDSHIP'
+  | 'CALL_BACK'
+  | 'REFUSAL'
+  | 'NO_ANSWER'
+  | 'VOICEMAIL';
+
+export interface TranscriptMessage {
+  id: string;
+  speaker: 'agent' | 'debtor' | 'system';
+  text: string;
+  timestamp: string;
+  sentiment?: 'positive' | 'neutral' | 'defensive' | 'anxious' | 'angry';
+}
+
+export interface CallRecord {
+  id: string;
+  accountId: string;
+  debtorName: string;
+  startTime: string;
+  durationSeconds: number;
+  status: 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'VOICEMAIL';
+  disposition: CallDisposition;
+  sentiment: 'POSITIVE' | 'NEUTRAL' | 'DEFENSIVE' | 'ANXIOUS' | 'ANGRY';
+  complianceScore: number;
+  miniMirandaPassed: boolean;
+  transcript: TranscriptMessage[];
+  summary: string;
+  amountPromised?: number;
+  promisedDate?: string;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  targetBucket: string;
+  totalAccounts: number;
+  completedCalls: number;
+  connectedRate: number;
+  ptpRate: number;
+  recoveredAmount: number;
+  status: 'RUNNING' | 'PAUSED' | 'SCHEDULED' | 'COMPLETED';
+  createdAt: string;
+}

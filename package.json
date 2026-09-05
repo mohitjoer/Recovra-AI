@@ -1,0 +1,11 @@
+{
+  "name": "collection-crm-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix crm run dev",
+    "build": "npm --prefix crm run build",
+    "start": "npm --prefix crm start",
+    "agent": "python3 agent/agent.py dev"
+  }
+}

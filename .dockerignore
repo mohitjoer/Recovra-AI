@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.gitignore
+*.log
+npm-debug.log*
+.env
+.env*.local
+crm/data/*.db*
+crm/data/*.sqlite*
+agent/__pycache__
+agent/.venv
+agents/
