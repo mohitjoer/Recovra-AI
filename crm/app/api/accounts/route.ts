@@ -7,24 +7,26 @@ export async function GET(req: NextRequest) {
   const bucket = searchParams.get('bucket');
   const query = searchParams.get('q')?.toLowerCase();
 
-  let accounts = db.getAccounts();
+  let accounts = await db.getAccounts();
 
   if (status && status !== 'ALL') {
-    accounts = accounts.filter(a => a.status === status);
+    accounts = accounts.filter((a) => a.status === status);
   }
   if (bucket && bucket !== 'ALL') {
-    accounts = accounts.filter(a => a.bucket === bucket);
+    accounts = accounts.filter((a) => a.bucket === bucket);
   }
   if (query) {
-    accounts = accounts.filter(a =>
-      a.name.toLowerCase().includes(query) ||
-      a.id.toLowerCase().includes(query) ||
-      a.phone.includes(query) ||
-      a.originalCreditor.toLowerCase().includes(query)
+    accounts = accounts.filter(
+      (a) =>
+        a.name.toLowerCase().includes(query) ||
+        a.id.toLowerCase().includes(query) ||
+        a.phone.includes(query) ||
+        a.originalCreditor.toLowerCase().includes(query)
     );
   }
 
-  return NextResponse.json({ accounts, metrics: db.getMetrics() });
+  const metrics = await db.getMetrics();
+  return NextResponse.json({ accounts, metrics });
 }
 
 export async function POST(req: NextRequest) {
@@ -35,9 +37,9 @@ export async function POST(req: NextRequest) {
       id: `ACC-${Math.floor(10000 + Math.random() * 90000)}`,
       notes: body.notes || [],
       riskScore: body.riskScore || 50,
-      maxDiscountPercent: body.maxDiscountPercent || 20
+      maxDiscountPercent: body.maxDiscountPercent || 20,
     };
-    db.addAccount(newAccount);
+    await db.addAccount(newAccount);
     return NextResponse.json(newAccount, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });

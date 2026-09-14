@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-export async function GET(req: NextRequest) {
-  const campaigns = db.getCampaigns();
+export async function GET() {
+  const campaigns = await db.getCampaigns();
   return NextResponse.json({ campaigns });
 }
 
@@ -13,7 +13,7 @@ export async function PATCH(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'Campaign ID required' }, { status: 400 });
     }
-    const updated = db.updateCampaign(id, updates);
+    const updated = await db.updateCampaign(id, updates);
     if (!updated) {
       return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
     }

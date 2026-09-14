@@ -1,8 +1,11 @@
 import { betterAuth } from 'better-auth';
-import { sqlite } from './sqlite';
+import { mongodbAdapter } from 'better-auth/adapters/mongodb';
+import { mongoDb } from './mongodb';
 
 export const auth = betterAuth({
-  database: sqlite,
+  database: mongodbAdapter(mongoDb),
+  baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+  secret: process.env.BETTER_AUTH_SECRET,
   emailAndPassword: {
     enabled: true,
   },
@@ -18,7 +21,7 @@ export const auth = betterAuth({
       },
       organization: {
         type: 'string',
-        defaultValue: 'Apex Financial Recovery',
+        defaultValue: 'Recovra',
       },
     },
   },

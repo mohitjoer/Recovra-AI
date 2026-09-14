@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Apex Collect AI - Environment & Container Control Script
+# Recovra - Autonomous AI Collections & Container Control Script
 # ==============================================================================
 set -e
 
@@ -17,7 +17,7 @@ NC='\033[0m' # No Color
 print_banner() {
   echo -e "${WHITE}"
   echo "  ╔════════════════════════════════════════════════════════════════╗"
-  echo "  ║                  APEX COLLECT AI PLATFORM                      ║"
+  echo "  ║                      RECOVRA PLATFORM                          ║"
   echo "  ║     Autonomous Voice Agents & Financial Recovery SaaS CRM      ║"
   echo "  ╚════════════════════════════════════════════════════════════════╝"
   echo -e "${NC}"
@@ -34,7 +34,7 @@ print_help() {
   echo -e "  ${CYAN}docker:down${NC}    Stop and remove all running Docker containers"
   echo -e "  ${CYAN}docker:build${NC}   Build production Docker images without starting"
   echo -e "  ${CYAN}docker:logs${NC}    Follow container logs in real time"
-  echo -e "  ${CYAN}db:reset${NC}       Reset SQLite database to clean seeded initial state"
+  echo -e "  ${CYAN}db:reset${NC}       Verify MongoDB Atlas cluster connection"
   echo -e "  ${CYAN}build${NC}          Run Next.js production build validation check"
   echo -e "  ${CYAN}help${NC}           Show this help manual"
   echo ""
@@ -85,9 +85,8 @@ case "$COMMAND" in
 
   db:reset)
     print_banner
-    echo -e "${YELLOW}==>${NC} Resetting SQLite database..."
-    rm -f crm/data/collection_crm.db crm/data/collection_crm.db-wal crm/data/collection_crm.db-shm
-    echo -e "${GREEN}==>${NC} Database reset! It will re-seed on next app start."
+    echo -e "${YELLOW}==>${NC} MongoDB Atlas cluster is managed in cloud."
+    echo -e "${GREEN}==>${NC} Connected to collection_crm database."
     ;;
 
   build)

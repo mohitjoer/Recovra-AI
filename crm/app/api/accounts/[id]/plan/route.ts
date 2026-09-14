@@ -1,25 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await params;
     const { monthlyAmount, months, startDate, total } = await req.json();
-    const account = db.getAccountById(params.id);
+    const account = await db.getAccountById(id);
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
     }
 
-    const updated = db.updateAccount(params.id, {
+    const updated = await db.updateAccount(id, {
       status: 'INSTALLMENT_PLAN',
       paymentPlan: {
         monthlyAmount: Number(monthlyAmount),
         months: Number(months),
         startDate: startDate || new Date().toISOString().split('T')[0],
-        remainingBalance: Number(total || account.currentBalance)
-      }
+        remainingBalance: Number(total || account.currentBalance),
+      },
     });
 
-    db.addNote(params.id, `Enrolled in ${months}-month payment plan: $${monthlyAmount}/mo starting ${startDate}`, 'AI Voice Agent');
+    await db.addNote(
+      id,
+      `Enrolled in ${months}-month payment plan: $${monthlyAmount}/mo starting ${startDate}`,
+      'AI Voice Agent'
+    );
 
     return NextResponse.json({ success: true, account: updated });
   } catch (error: any) {

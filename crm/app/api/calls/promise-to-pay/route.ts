@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { db, getDebtorByAccountNumber, updateDebtorByAccountNumber } from '@/lib/db';
+import { Note } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,12 +10,52 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required PTP parameters' }, { status: 400 });
     }
 
-    const updatedAccount = db.recordPromiseToPay(
-      accountId,
-      Number(amount),
-      String(date),
-      String(method || 'Online Portal')
-    );
+    let updatedAccount: any = null;
+
+    try {
+      const debtor = await getDebtorByAccountNumber(accountId);
+      if (debtor) {
+        updatedAccount = await updateDebtorByAccountNumber(accountId, {
+          status: 'PROMISE_TO_PAY',
+          sequence_stage: 'reminder_4',
+          promised_date: date,
+          promise_to_pay: {
+            amount,
+            date,
+            method,
+            status: 'PENDING',
+          },
+          last_contacted: new Date(),
+        });
+      }
+    } catch {
+      // Ignore and fallback to accounts collection
+    }
+
+    if (!updatedAccount) {
+      const existingAccount = await db.getAccountById(accountId);
+      if (existingAccount) {
+        const newNote: Note = {
+          id: `n-${Date.now()}`,
+          text: `Promise to Pay scheduled: $${amount.toFixed(2)} on ${date} via ${method}`,
+          date: new Date().toISOString().split('T')[0],
+          author: 'AI Voice Agent (LiveKit)',
+        };
+
+        const updated = await db.updateAccount(accountId, {
+          status: 'PROMISE_TO_PAY',
+          nextActionDate: date,
+          promiseToPay: {
+            amount,
+            date,
+            method,
+            status: 'PENDING',
+          },
+          notes: [newNote, ...(existingAccount.notes || [])],
+        });
+        updatedAccount = updated;
+      }
+    }
 
     if (!updatedAccount) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
@@ -23,7 +64,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: `PTP logged for ${accountId}: $${amount} on ${date}`,
-      account: updatedAccount
+      account: updatedAccount,
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });

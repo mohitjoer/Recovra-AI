@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { CallRecord } from '@/lib/types';
 
-export async function GET(req: NextRequest) {
-  const calls = db.getCalls();
+export async function GET() {
+  const calls = await db.getCalls();
   return NextResponse.json({ calls });
 }
 
@@ -24,13 +24,13 @@ export async function POST(req: NextRequest) {
       transcript: body.transcript || [],
       summary: body.summary || 'Call handled by AI Voice Agent.',
       amountPromised: body.amountPromised,
-      promisedDate: body.promisedDate
+      promisedDate: body.promisedDate,
     };
 
-    db.addCall(newCall);
+    await db.addCall(newCall);
 
     if (body.disposition === 'PROMISE_TO_PAY' && body.amountPromised && body.promisedDate) {
-      db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit');
+      await db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit');
     }
 
     return NextResponse.json(newCall, { status: 201 });

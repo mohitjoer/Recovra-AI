@@ -1,138 +1,84 @@
-import { sqlite } from './sqlite';
+import { getDb } from './mongodb';
+import { DebtorDocument } from './mongo';
 import { Account, CallRecord, Campaign, Note } from './types';
 
-function parseAccountRow(row: any): Account {
-  return {
-    id: row.id,
-    name: row.name,
-    phone: row.phone,
-    email: row.email || '',
-    originalCreditor: row.originalCreditor,
-    accountNumber: row.accountNumber,
-    originalBalance: Number(row.originalBalance),
-    currentBalance: Number(row.currentBalance),
-    daysPastDue: Number(row.daysPastDue),
-    bucket: row.bucket,
-    status: row.status,
-    riskScore: Number(row.riskScore),
-    maxDiscountPercent: Number(row.maxDiscountPercent),
-    assignedCampaign: row.assignedCampaign || undefined,
-    lastContactDate: row.lastContactDate || undefined,
-    nextActionDate: row.nextActionDate || undefined,
-    paymentPlan: row.paymentPlanJson ? JSON.parse(row.paymentPlanJson) : undefined,
-    promiseToPay: row.promiseToPayJson ? JSON.parse(row.promiseToPayJson) : undefined,
-    notes: row.notesJson ? JSON.parse(row.notesJson) : [],
-  };
+function cleanDoc<T>(doc: any): T {
+  if (!doc) return doc;
+  const { _id, ...rest } = doc;
+  return rest as T;
 }
 
-function parseCallRow(row: any): CallRecord {
-  return {
-    id: row.id,
-    accountId: row.accountId,
-    debtorName: row.debtorName,
-    startTime: row.startTime,
-    durationSeconds: Number(row.durationSeconds),
-    status: row.status,
-    disposition: row.disposition,
-    sentiment: row.sentiment,
-    complianceScore: Number(row.complianceScore),
-    miniMirandaPassed: Boolean(row.miniMirandaPassed),
-    amountPromised: row.amountPromised !== null ? Number(row.amountPromised) : undefined,
-    promisedDate: row.promisedDate || undefined,
-    summary: row.summary || '',
-    transcript: row.transcriptJson ? JSON.parse(row.transcriptJson) : [],
-  };
+export async function connectMongoDb() {
+  return getDb();
+}
+
+export async function closeMongoDb() {
+  // Managed by client pool in mongodb.ts
 }
 
 export const db = {
-  getAccounts: (): Account[] => {
-    const rows = sqlite.prepare('SELECT * FROM accounts ORDER BY createdAt DESC').all();
-    return rows.map(parseAccountRow);
+  getAccounts: async (): Promise<Account[]> => {
+    const database = await getDb();
+    const rows = await database
+      .collection<Account>('accounts')
+      .find({})
+      .sort({ createdAt: -1 })
+      .toArray();
+    return rows.map(cleanDoc<Account>);
   },
 
-  getAccountById: (id: string): Account | null => {
-    const row = sqlite.prepare('SELECT * FROM accounts WHERE id = ?').get(id);
-    return row ? parseAccountRow(row) : null;
+  getAccountById: async (id: string): Promise<Account | null> => {
+    const database = await getDb();
+    const row = await database.collection<Account>('accounts').findOne({ id });
+    return row ? cleanDoc<Account>(row) : null;
   },
 
-  updateAccount: (id: string, updates: Partial<Account>): Account | null => {
-    const current = db.getAccountById(id);
-    if (!current) return null;
-
-    const updated: Account = { ...current, ...updates };
-
-    const stmt = sqlite.prepare(`
-      UPDATE accounts SET
-        name = ?, phone = ?, email = ?, originalCreditor = ?, accountNumber = ?,
-        originalBalance = ?, currentBalance = ?, daysPastDue = ?, bucket = ?,
-        status = ?, riskScore = ?, maxDiscountPercent = ?, assignedCampaign = ?,
-        lastContactDate = ?, nextActionDate = ?, paymentPlanJson = ?,
-        promiseToPayJson = ?, notesJson = ?
-      WHERE id = ?
-    `);
-
-    stmt.run(
-      updated.name, updated.phone, updated.email, updated.originalCreditor, updated.accountNumber,
-      updated.originalBalance, updated.currentBalance, updated.daysPastDue, updated.bucket,
-      updated.status, updated.riskScore, updated.maxDiscountPercent, updated.assignedCampaign || null,
-      updated.lastContactDate || null, updated.nextActionDate || null,
-      updated.paymentPlan ? JSON.stringify(updated.paymentPlan) : null,
-      updated.promiseToPay ? JSON.stringify(updated.promiseToPay) : null,
-      JSON.stringify(updated.notes || []),
-      id
+  updateAccount: async (id: string, updates: Partial<Account>): Promise<Account | null> => {
+    const database = await getDb();
+    const result = await database.collection<Account>('accounts').findOneAndUpdate(
+      { id },
+      { $set: updates },
+      { returnDocument: 'after' }
     );
-
-    return updated;
+    return result ? cleanDoc<Account>(result) : null;
   },
 
-  addAccount: (account: Account): Account => {
-    const stmt = sqlite.prepare(`
-      INSERT INTO accounts (
-        id, name, phone, email, originalCreditor, accountNumber,
-        originalBalance, currentBalance, daysPastDue, bucket,
-        status, riskScore, maxDiscountPercent, assignedCampaign,
-        lastContactDate, nextActionDate, paymentPlanJson, promiseToPayJson, notesJson
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    stmt.run(
-      account.id, account.name, account.phone, account.email, account.originalCreditor, account.accountNumber,
-      account.originalBalance, account.currentBalance, account.daysPastDue, account.bucket,
-      account.status, account.riskScore, account.maxDiscountPercent, account.assignedCampaign || null,
-      account.lastContactDate || null, account.nextActionDate || null,
-      account.paymentPlan ? JSON.stringify(account.paymentPlan) : null,
-      account.promiseToPay ? JSON.stringify(account.promiseToPay) : null,
-      JSON.stringify(account.notes || [])
-    );
-
+  addAccount: async (account: Account): Promise<Account> => {
+    const database = await getDb();
+    await database.collection<Account>('accounts').insertOne(account as any);
     return account;
   },
 
-  addNote: (accountId: string, noteText: string, author: string = 'Agent'): Note | null => {
-    const acc = db.getAccountById(accountId);
+  addNote: async (accountId: string, noteText: string, author: string = 'Agent'): Promise<Note | null> => {
+    const acc = await db.getAccountById(accountId);
     if (!acc) return null;
 
     const note: Note = {
       id: `n-${Date.now()}`,
       text: noteText,
       date: new Date().toISOString().split('T')[0],
-      author
+      author,
     };
 
     const updatedNotes = [note, ...(acc.notes || [])];
-    db.updateAccount(accountId, { notes: updatedNotes });
+    await db.updateAccount(accountId, { notes: updatedNotes });
     return note;
   },
 
-  recordPromiseToPay: (accountId: string, amount: number, date: string, method: string): Account | null => {
-    const acc = db.getAccountById(accountId);
+  recordPromiseToPay: async (
+    accountId: string,
+    amount: number,
+    date: string,
+    method: string
+  ): Promise<Account | null> => {
+    const acc = await db.getAccountById(accountId);
     if (!acc) return null;
 
     const newNote: Note = {
       id: `n-${Date.now()}`,
       text: `Promise to Pay scheduled: $${amount.toFixed(2)} on ${date} via ${method}`,
       date: new Date().toISOString().split('T')[0],
-      author: 'AI Voice Agent (LiveKit)'
+      author: 'AI Voice Agent',
     };
 
     return db.updateAccount(accountId, {
@@ -142,121 +88,100 @@ export const db = {
         amount,
         date,
         method,
-        status: 'PENDING'
+        status: 'PENDING',
       },
-      notes: [newNote, ...(acc.notes || [])]
+      notes: [newNote, ...(acc.notes || [])],
     });
   },
 
-  getCalls: (): CallRecord[] => {
-    const rows = sqlite.prepare('SELECT * FROM calls ORDER BY startTime DESC').all();
-    return rows.map(parseCallRow);
+  getCalls: async (): Promise<CallRecord[]> => {
+    const database = await getDb();
+    const rows = await database
+      .collection<CallRecord>('calls')
+      .find({})
+      .sort({ startTime: -1 })
+      .toArray();
+    return rows.map(cleanDoc<CallRecord>);
   },
 
-  getCallById: (id: string): CallRecord | null => {
-    const row = sqlite.prepare('SELECT * FROM calls WHERE id = ?').get(id);
-    return row ? parseCallRow(row) : null;
+  getCallById: async (id: string): Promise<CallRecord | null> => {
+    const database = await getDb();
+    const row = await database.collection<CallRecord>('calls').findOne({ id });
+    return row ? cleanDoc<CallRecord>(row) : null;
   },
 
-  addCall: (call: CallRecord): CallRecord => {
-    const stmt = sqlite.prepare(`
-      INSERT INTO calls (
-        id, accountId, debtorName, startTime, durationSeconds,
-        status, disposition, sentiment, complianceScore, miniMirandaPassed,
-        amountPromised, promisedDate, summary, transcriptJson
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+  addCall: async (call: CallRecord): Promise<CallRecord> => {
+    const database = await getDb();
+    await database.collection<CallRecord>('calls').insertOne(call as any);
 
-    stmt.run(
-      call.id, call.accountId, call.debtorName, call.startTime, call.durationSeconds,
-      call.status, call.disposition, call.sentiment, call.complianceScore,
-      call.miniMirandaPassed ? 1 : 0, call.amountPromised || null, call.promisedDate || null,
-      call.summary, JSON.stringify(call.transcript || [])
-    );
-
-    // Update account last contact
-    db.updateAccount(call.accountId, {
-      lastContactDate: new Date().toISOString().split('T')[0]
+    // Update account last contact date
+    await db.updateAccount(call.accountId, {
+      lastContactDate: new Date().toISOString().split('T')[0],
     });
 
     return call;
   },
 
-  getCampaigns: (): Campaign[] => {
-    const rows = sqlite.prepare('SELECT * FROM campaigns').all() as any[];
-    return rows.map(r => ({
-      id: r.id,
-      name: r.name,
-      targetBucket: r.targetBucket,
-      totalAccounts: Number(r.totalAccounts),
-      completedCalls: Number(r.completedCalls),
-      connectedRate: Number(r.connectedRate),
-      ptpRate: Number(r.ptpRate),
-      recoveredAmount: Number(r.recoveredAmount),
-      status: r.status,
-      createdAt: r.createdAt
-    }));
+  getCampaigns: async (): Promise<Campaign[]> => {
+    const database = await getDb();
+    const rows = await database.collection<Campaign>('campaigns').find({}).toArray();
+    return rows.map(cleanDoc<Campaign>);
   },
 
-  updateCampaign: (id: string, updates: Partial<Campaign>): Campaign | null => {
-    const current = db.getCampaigns().find(c => c.id === id);
-    if (!current) return null;
-    const updated = { ...current, ...updates };
-
-    const stmt = sqlite.prepare(`
-      UPDATE campaigns SET
-        name = ?, targetBucket = ?, totalAccounts = ?, completedCalls = ?,
-        connectedRate = ?, ptpRate = ?, recoveredAmount = ?, status = ?
-      WHERE id = ?
-    `);
-
-    stmt.run(
-      updated.name, updated.targetBucket, updated.totalAccounts, updated.completedCalls,
-      updated.connectedRate, updated.ptpRate, updated.recoveredAmount, updated.status,
-      id
+  updateCampaign: async (id: string, updates: Partial<Campaign>): Promise<Campaign | null> => {
+    const database = await getDb();
+    const result = await database.collection<Campaign>('campaigns').findOneAndUpdate(
+      { id },
+      { $set: updates },
+      { returnDocument: 'after' }
     );
-
-    return updated;
+    return result ? cleanDoc<Campaign>(result) : null;
   },
 
-  getMetrics: () => {
-    const accounts = db.getAccounts();
-    const calls = db.getCalls();
+  getMetrics: async () => {
+    const [accounts, calls] = await Promise.all([db.getAccounts(), db.getCalls()]);
 
-    const totalOutstanding = accounts.reduce((acc, a) => acc + a.currentBalance, 0);
+    const totalOutstanding = accounts.reduce((acc, a) => acc + (a.currentBalance || 0), 0);
     const totalPtp = accounts
-      .filter(a => a.status === 'PROMISE_TO_PAY' && a.promiseToPay)
+      .filter((a) => a.status === 'PROMISE_TO_PAY' && a.promiseToPay)
       .reduce((acc, a) => acc + (a.promiseToPay?.amount || 0), 0);
-    const activeCount = accounts.filter(a => a.status !== 'SETTLED').length;
-    const settledCount = accounts.filter(a => a.status === 'SETTLED').length;
-    const ptpCount = accounts.filter(a => a.status === 'PROMISE_TO_PAY').length;
+    const activeCount = accounts.filter((a) => a.status !== 'SETTLED').length;
+    const settledCount = accounts.filter((a) => a.status === 'SETTLED').length;
+    const ptpCount = accounts.filter((a) => a.status === 'PROMISE_TO_PAY').length;
 
-    // Real compliance calculation from SQLite calls
-    const complianceScores = calls.map(c => c.complianceScore).filter(s => typeof s === 'number' && !isNaN(s));
-    const averageCompliance = complianceScores.length > 0
-      ? Number((complianceScores.reduce((a, b) => a + b, 0) / complianceScores.length).toFixed(1))
-      : 100.0;
+    // Compliance calculation
+    const complianceScores = calls
+      .map((c) => c.complianceScore)
+      .filter((s) => typeof s === 'number' && !isNaN(s));
+    const averageCompliance =
+      complianceScores.length > 0
+        ? Number((complianceScores.reduce((a, b) => a + b, 0) / complianceScores.length).toFixed(1))
+        : 100.0;
 
-    // Real average duration
-    const durations = calls.map(c => c.durationSeconds).filter(d => typeof d === 'number' && !isNaN(d));
-    const averageDurationSeconds = durations.length > 0
-      ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
-      : 0;
+    // Average duration
+    const durations = calls
+      .map((c) => c.durationSeconds)
+      .filter((d) => typeof d === 'number' && !isNaN(d));
+    const averageDurationSeconds =
+      durations.length > 0
+        ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+        : 0;
 
-    // Real Mini-Miranda pass rate
-    const miniMirandaPassedCount = calls.filter(c => c.miniMirandaPassed).length;
-    const miniMirandaPassRate = calls.length > 0
-      ? Math.round((miniMirandaPassedCount / calls.length) * 100)
-      : 100;
+    // Mini-Miranda pass rate
+    const miniMirandaPassedCount = calls.filter((c) => c.miniMirandaPassed).length;
+    const miniMirandaPassRate =
+      calls.length > 0 ? Math.round((miniMirandaPassedCount / calls.length) * 100) : 100;
 
-    // Real recovery rate from balances
-    const totalOriginal = accounts.reduce((acc, a) => acc + a.originalBalance, 0);
-    const totalRecovered = accounts.reduce((acc, a) => acc + Math.max(0, a.originalBalance - a.currentBalance), 0);
-    const recoveryRate = totalOriginal > 0
-      ? Number(((totalRecovered / totalOriginal) * 100).toFixed(1))
-      : 0;
+    // Recovery rate from balances
+    const totalOriginal = accounts.reduce((acc, a) => acc + (a.originalBalance || 0), 0);
+    const totalRecovered = accounts.reduce(
+      (acc, a) => acc + Math.max(0, (a.originalBalance || 0) - (a.currentBalance || 0)),
+      0
+    );
+    const recoveryRate =
+      totalOriginal > 0 ? Number(((totalRecovered / totalOriginal) * 100).toFixed(1)) : 0;
 
-    // Dynamic Delinquency Buckets from SQLite accounts
+    // Dynamic Delinquency Buckets
     const bucketDefs = [
       { id: '30_DPD', label: '30 DPD (Early Delinquency)', color: 'bg-zinc-200' },
       { id: '60_DPD', label: '60 DPD (Mid-Stage)', color: 'bg-zinc-400' },
@@ -264,13 +189,16 @@ export const db = {
       { id: '120_PLUS_DPD', label: '120+ DPD (Pre-Chargeoff)', color: 'bg-zinc-600' },
     ];
 
-    const maxBucketTotal = Math.max(...bucketDefs.map(b => 
-      accounts.filter(a => a.bucket === b.id).reduce((sum, a) => sum + a.currentBalance, 0)
-    ), 1);
+    const maxBucketTotal = Math.max(
+      ...bucketDefs.map((b) =>
+        accounts.filter((a) => a.bucket === b.id).reduce((sum, a) => sum + (a.currentBalance || 0), 0)
+      ),
+      1
+    );
 
-    const bucketSummary = bucketDefs.map(b => {
-      const inBucket = accounts.filter(a => a.bucket === b.id);
-      const amount = inBucket.reduce((sum, a) => sum + a.currentBalance, 0);
+    const bucketSummary = bucketDefs.map((b) => {
+      const inBucket = accounts.filter((a) => a.bucket === b.id);
+      const amount = inBucket.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
       const widthPct = Math.max(10, Math.round((amount / maxBucketTotal) * 100));
       return {
         id: b.id,
@@ -278,7 +206,7 @@ export const db = {
         count: inBucket.length,
         amount,
         color: b.color,
-        bar: `w-[${widthPct}%]`
+        bar: `w-[${widthPct}%]`,
       };
     });
 
@@ -293,27 +221,119 @@ export const db = {
       averageDurationSeconds,
       miniMirandaPassRate,
       recoveryRate,
-      bucketSummary
+      bucketSummary,
     };
   },
 
-  // SQLite Schema and Tables inspection for SaaS Data Showcase
-  getSqliteTables: () => {
-    const tables = sqlite.prepare(`
-      SELECT name FROM sqlite_master 
-      WHERE type='table' AND name NOT LIKE 'sqlite_%'
-    `).all() as { name: string }[];
+  // MongoDB Collection inspection for SaaS Data Showcase
+  getDatabaseCollections: async () => {
+    const database = await getDb();
+    const collectionInfos = await database.listCollections().toArray();
 
-    return tables.map(t => {
-      const info = sqlite.prepare(`PRAGMA table_info(${t.name})`).all();
-      const count = (sqlite.prepare(`SELECT COUNT(*) as count FROM ${t.name}`).get() as { count: number }).count;
-      const sample = sqlite.prepare(`SELECT * FROM ${t.name} LIMIT 5`).all();
-      return {
-        tableName: t.name,
-        rowCount: count,
-        columns: info,
-        sampleRows: sample
-      };
-    });
-  }
+    // Default primary collection names to include if not yet populated
+    const targetNames = ['accounts', 'calls', 'campaigns', 'user', 'session', 'account'];
+    const allNames = Array.from(new Set([...collectionInfos.map((c) => c.name), ...targetNames]));
+
+    const result = await Promise.all(
+      allNames.map(async (name) => {
+        const col = database.collection(name);
+        const [count, sample] = await Promise.all([
+          col.countDocuments().catch(() => 0),
+          col.find({}).limit(5).toArray().catch(() => []),
+        ]);
+
+        // Derive column names from sample documents
+        const columnKeys = new Set<string>();
+        sample.forEach((doc) => Object.keys(doc).forEach((k) => columnKeys.add(k)));
+
+        const columns = Array.from(columnKeys).map((colName) => ({
+          cid: 0,
+          name: colName,
+          type: colName === '_id' ? 'ObjectId' : typeof (sample[0] as any)?.[colName],
+          notnull: colName === '_id' ? 1 : 0,
+          dflt_value: null,
+          pk: colName === '_id' ? 1 : 0,
+        }));
+
+        return {
+          tableName: name,
+          rowCount: count,
+          columns,
+          sampleRows: sample.map(cleanDoc),
+        };
+      })
+    );
+
+    return result;
+  },
 };
+
+// MongoDB Debtor Operations for Voice Agent
+export async function getDebtorByAccountNumber(
+  accountNumber: string
+): Promise<DebtorDocument | null> {
+  const database = await connectMongoDb();
+  const doc = await database.collection('debtors').findOne({ account_number: accountNumber });
+  return (doc as unknown as DebtorDocument) || null;
+}
+
+export async function updateDebtorByAccountNumber(
+  accountNumber: string,
+  updates: Partial<DebtorDocument>
+): Promise<DebtorDocument | null> {
+  const database = await connectMongoDb();
+  const result = await database.collection('debtors').findOneAndUpdate(
+    { account_number: accountNumber },
+    { $set: { ...updates, updated_at: new Date() } },
+    { returnDocument: 'after' }
+  );
+  return (result as unknown as DebtorDocument) || null;
+}
+
+export async function incrementAttemptsToday(
+  accountNumber: string
+): Promise<DebtorDocument | null> {
+  const database = await connectMongoDb();
+  const result = await database.collection('debtors').findOneAndUpdate(
+    { account_number: accountNumber },
+    { $inc: { attempts_today: 1 }, $set: { updated_at: new Date() } },
+    { returnDocument: 'after' }
+  );
+  return (result as unknown as DebtorDocument) || null;
+}
+
+export async function resetAttemptsToday(
+  accountNumber: string
+): Promise<DebtorDocument | null> {
+  const database = await connectMongoDb();
+  const result = await database.collection('debtors').findOneAndUpdate(
+    { account_number: accountNumber },
+    { $set: { attempts_today: 0, updated_at: new Date() } },
+    { returnDocument: 'after' }
+  );
+  return (result as unknown as DebtorDocument) || null;
+}
+
+export async function pushInteractionHistory(
+  accountNumber: string,
+  interaction: {
+    timestamp: Date;
+    type: string;
+    outcome_type: string;
+    outcome_payload?: Record<string, any>;
+    duration_seconds?: number;
+    notes?: string;
+    agent_id?: string;
+  }
+): Promise<DebtorDocument | null> {
+  const database = await connectMongoDb();
+  const result = await database.collection('debtors').findOneAndUpdate(
+    { account_number: accountNumber },
+    {
+      $push: { interaction_history: interaction as any },
+      $set: { updated_at: new Date() },
+    },
+    { returnDocument: 'after' }
+  );
+  return (result as unknown as DebtorDocument) || null;
+}
