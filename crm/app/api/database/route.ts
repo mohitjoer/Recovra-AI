@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { sqlite } from '@/lib/sqlite';
+import { getDb } from '@/lib/mongodb';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const tables = db.getSqliteTables();
+    const tables = await db.getDatabaseCollections();
+
     return NextResponse.json({
-      dbType: 'SQLite (WAL Mode)',
-      filePath: 'crm/data/collection_crm.db',
+      dbType: 'MongoDB Atlas Cluster',
+      connected: true,
+      collections: tables.length,
       tables,
     });
   } catch (error: any) {
@@ -17,19 +19,39 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { query } = await req.json();
-    if (!query || typeof query !== 'string') {
-      return NextResponse.json({ error: 'SQL query string required' }, { status: 400 });
+    const body = await req.json();
+    const database = await getDb();
+
+    let collectionName = 'accounts';
+    let filter = {};
+
+    if (body.collection && typeof body.collection === 'string') {
+      collectionName = body.collection;
+    } else if (body.query && typeof body.query === 'string') {
+      const q = body.query.trim();
+      // Parse simple collection names or JSON filter
+      if (q.startsWith('{') && q.endsWith('}')) {
+        try {
+          filter = JSON.parse(q);
+        } catch {
+          // ignore
+        }
+      } else {
+        const words = q.split(/[\s.]+/);
+        if (words[0]) collectionName = words[0].toLowerCase();
+      }
     }
 
-    // Safety: Read only for custom web queries
-    const trimmed = query.trim().toUpperCase();
-    if (!trimmed.startsWith('SELECT') && !trimmed.startsWith('PRAGMA') && !trimmed.startsWith('EXPLAIN')) {
-      return NextResponse.json({ error: 'Only SELECT / PRAGMA inspection queries are permitted in the public console.' }, { status: 403 });
-    }
+    const safeCollection = database.collection(collectionName);
+    const results = await safeCollection.find(filter).limit(25).toArray();
 
-    const results = sqlite.prepare(query).all();
-    return NextResponse.json({ success: true, results, count: results.length });
+    // Clean MongoDB _id to string for JSON output
+    const cleanResults = results.map((r: any) => {
+      const { _id, ...rest } = r;
+      return { id: _id?.toString() || rest.id, ...rest };
+    });
+
+    return NextResponse.json({ success: true, results: cleanResults, count: cleanResults.length });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }

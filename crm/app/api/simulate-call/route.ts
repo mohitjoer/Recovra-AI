@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
 
     // Conversational state heuristics adhering to collection rules & mini-miranda
     if (!history || history.length === 0) {
-      agentResponse = `Hello ${debtorName}, this is Alex with Apex Financial Solutions calling on a recorded line regarding your ${creditor} account. How are you doing today?`;
+      agentResponse = `Hello ${debtorName}, this is Alex with Recovra calling on a recorded line regarding your ${creditor} account. How are you doing today?`;
     } else if (lower.includes('why') || lower.includes('who is this') || lower.includes('what is this regarding')) {
       agentResponse = `Please note this is an attempt to collect a debt and any information obtained will be used for that purpose. We are calling regarding your past-due balance of $${balance.toLocaleString()} with ${creditor}. We're reaching out to help find a manageable solution to bring this current.`;
       sentiment = 'neutral';

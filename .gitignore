@@ -11,6 +11,7 @@ coverage/
 out/
 build/
 dist/
+*.tsbuildinfo
 
 # Python
 __pycache__/
@@ -37,5 +38,9 @@ yarn-error.log*
 .DS_Store
 *.pem
 
-# Agent memory (if local)
+# Agent memory & skills
 agents/
+.agents/
+AGENTS.md
+CLAUDE.md
+GEMINI.md

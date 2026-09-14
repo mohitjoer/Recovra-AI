@@ -1,48 +1,75 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Headphones, ShieldCheck, ArrowRight, Lock, Mail, Building2 } from 'lucide-react';
+import { Headphones, ShieldCheck, ArrowRight, Lock, Mail, Building2, AlertCircle } from 'lucide-react';
+import { authClient } from '@/lib/auth-client';
 
 export default function SignInPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('admin@apexrecovery.com');
-  const [password, setPassword] = useState('••••••••••••');
-  const [organization, setOrganization] = useState('Apex Financial Recovery (Enterprise)');
-  const [isPending, startTransition] = useTransition();
+  const [email, setEmail] = useState('admin@recovra.com');
+  const [password, setPassword] = useState('Password123!');
+  const [organization, setOrganization] = useState('Recovra (Enterprise)');
+  const [isPending, setIsPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    startTransition(() => {
-      router.push('/dashboard');
-    });
+    setIsPending(true);
+    setError(null);
+
+    try {
+      const res = await authClient.signIn.email({
+        email,
+        password,
+      });
+
+      if (res.error) {
+        setError(res.error.message || 'Invalid email or password.');
+        setIsPending(false);
+      } else {
+        router.push('/dashboard');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Authentication failed. Please verify credentials.');
+      setIsPending(false);
+    }
   };
 
   return (
     <div className="min-h-[80vh] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-3xl p-8 space-y-6 shadow-2xl shadow-black">
+      <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-8 space-y-6 shadow-xl dark:shadow-2xl dark:shadow-black transition-colors">
         {/* Brand */}
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-zinc-100 text-zinc-950 flex items-center justify-center shadow-lg">
-            <Headphones className="w-6 h-6 text-zinc-950" />
+          <div className="w-12 h-12 rounded-2xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center shadow-lg transition-colors">
+            <Headphones className="w-6 h-6 text-white dark:text-zinc-950" />
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Sign in to ApexCollect</h1>
-          <p className="text-xs text-zinc-400">Enterprise Voice Recovery &amp; Debt Resolution SaaS</p>
+          <h1 className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Sign in to Recovra</h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Enterprise Voice Recovery &amp; Debt Resolution SaaS</p>
         </div>
+
+        {error && (
+          <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl flex items-center gap-2 text-red-700 dark:text-red-400 text-xs">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
-            <label htmlFor="auth-org-select" className="block text-zinc-300 font-medium mb-1">Organization Workspace</label>
+            <label htmlFor="auth-org-select" className="block text-zinc-700 dark:text-zinc-300 font-medium mb-1">
+              Organization Workspace
+            </label>
             <div className="relative">
-              <Building2 className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <Building2 className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3.5 top-3" />
               <select
                 id="auth-org-select"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-zinc-500"
+                className="w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-500 transition-colors"
               >
-                <option value="Apex Financial Recovery (Enterprise)">Apex Financial Recovery (Enterprise)</option>
+                <option value="Recovra (Enterprise)">Recovra (Enterprise)</option>
                 <option value="Cascade Recovery Group (Growth)">Cascade Recovery Group (Growth)</option>
                 <option value="Veritas Global Solutions">Veritas Global Solutions</option>
               </select>
@@ -50,31 +77,35 @@ export default function SignInPage() {
           </div>
 
           <div>
-            <label htmlFor="auth-email-input" className="block text-zinc-300 font-medium mb-1">Email Address</label>
+            <label htmlFor="auth-email-input" className="block text-zinc-700 dark:text-zinc-300 font-medium mb-1">
+              Email Address
+            </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <Mail className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3.5 top-3" />
               <input
                 id="auth-email-input"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-zinc-500"
+                className="w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-500 transition-colors"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="auth-password-input" className="block text-zinc-300 font-medium mb-1">Password</label>
+            <label htmlFor="auth-password-input" className="block text-zinc-700 dark:text-zinc-300 font-medium mb-1">
+              Password
+            </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <Lock className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3.5 top-3" />
               <input
                 id="auth-password-input"
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-zinc-500"
+                className="w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-500 transition-colors"
               />
             </div>
           </div>
@@ -82,18 +113,18 @@ export default function SignInPage() {
           <button
             type="submit"
             disabled={isPending}
-            className="w-full py-3 bg-white hover:bg-zinc-200 text-zinc-950 font-bold rounded-xl shadow-lg shadow-white/5 transition-colors flex items-center justify-center gap-2"
+            className="w-full py-3 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-200 dark:text-zinc-950 font-bold rounded-xl shadow-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
           >
             <span>{isPending ? 'Authenticating...' : 'Sign In to Workspace'}</span>
-            <ArrowRight className="w-4 h-4 text-zinc-950" />
+            <ArrowRight className="w-4 h-4 text-white dark:text-zinc-950" />
           </button>
         </form>
 
-        <div className="pt-2 border-t border-zinc-800 text-center text-xs text-zinc-400 space-y-2">
+        <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500 dark:text-zinc-400 space-y-2 transition-colors">
           <div>
             Don&apos;t have an account?{' '}
-            <Link href="/auth/sign-up" className="text-white font-semibold hover:underline">
-              Create organization
+            <Link href="/auth/sign-up" className="text-zinc-900 dark:text-white font-semibold hover:underline">
+              Create account
             </Link>
           </div>
           <div className="flex items-center justify-center gap-1 text-[11px] text-zinc-500">

@@ -6,7 +6,7 @@ GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-echo -e "${BLUE}==>${NC} Starting ApexCollect SaaS CRM in development mode..."
+echo -e "${BLUE}==>${NC} Starting Recovra SaaS CRM in development mode..."
 
 if command -v bun &> /dev/null; then
   echo -e "${GREEN}==>${NC} Using Bun runtime"
