@@ -55,11 +55,23 @@ case "$COMMAND" in
 
   agent)
     print_banner
-    echo -e "${GREEN}==>${NC} Starting LiveKit Python Voice Agent Worker..."
-    if [ -d "agent/.venv" ]; then
-      source agent/.venv/bin/activate
+    UV_BIN=$(command -v uv 2>/dev/null || echo "$HOME/.local/bin/uv")
+    if [ -x "$UV_BIN" ]; then
+      echo -e "${GREEN}==>${NC} Starting LiveKit Python Voice Agent Worker with uv..."
+      (cd voice_agent && "$UV_BIN" run python agent.py dev)
+    else
+      echo -e "${GREEN}==>${NC} Starting LiveKit Python Voice Agent Worker with python..."
+      if [ -d "voice_agent/.venv" ]; then
+        source voice_agent/.venv/bin/activate
+      elif [ -d "agent/.venv" ]; then
+        source agent/.venv/bin/activate
+      fi
+      if [ -f "voice_agent/agent.py" ]; then
+        (cd voice_agent && python3 agent.py dev)
+      else
+        python3 agent/agent.py dev
+      fi
     fi
-    python3 agent/agent.py dev
     ;;
 
   docker:up|up)

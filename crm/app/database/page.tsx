@@ -226,7 +226,7 @@ export default function DatabasePage() {
             {/* Columns Schema */}
             <div>
               <h3 className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-2">Schema Fields &amp; Attributes:</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 text-[11px] font-mono">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 text-[11px] font-mono">
                 {selectedTableObj.columns.map((c: any) => (
                   <div key={c.name} className="p-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-0.5">
                     <div className="text-zinc-900 dark:text-white font-bold truncate">{c.name}</div>

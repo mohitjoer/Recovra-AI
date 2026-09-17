@@ -13,10 +13,14 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
-      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
-      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-secret}
-      - LIVEKIT_URL=${LIVEKIT_URL:-ws://localhost:7880}
-      - NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+      - LIVEKIT_URL=${LIVEKIT_URL}
+      - NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL:-${LIVEKIT_URL}}
+      - MONGODB_URI=${MONGODB_URI}
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
+      - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:3000}
+      - CRM_AGENT_API_KEY=${CRM_AGENT_API_KEY}
     volumes:
       - ./crm/data:/app/data
     networks:
@@ -30,7 +34,7 @@ services:
 
   agent:
     build:
-      context: ./agent
+      context: ./voice_agent
       dockerfile: Dockerfile
     container_name: apex-voice-agent
     restart: unless-stopped
@@ -38,12 +42,16 @@ services:
       crm:
         condition: service_healthy
     environment:
-      - LIVEKIT_URL=${LIVEKIT_URL:-ws://crm:7880}
-      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
-      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-secret}
+      - LIVEKIT_URL=${LIVEKIT_URL}
+      - LIVEKIT_AGENT_NAME=${LIVEKIT_AGENT_NAME:-recovra-collection-agent}
+      - LIVEKIT_SIP_OUTBOUND_TRUNK_ID=${LIVEKIT_SIP_OUTBOUND_TRUNK_ID}
+      - CRM_AGENT_API_KEY=${CRM_AGENT_API_KEY}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
-      - CRM_API_BASE_URL=http://crm:3000/api
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - CRM_API_BASE=http://crm:3000/api
     networks:
       - apex-network
 

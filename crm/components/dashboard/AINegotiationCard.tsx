@@ -72,10 +72,10 @@ export function AINegotiationCard({ account }: AINegotiationCardProps) {
 
       {/* Quick Call Action */}
       <div className="pt-1">
-        <Link href="/campaigns">
+        <Link href="/logs">
           <Button size="sm" variant="default" className="w-full font-bold text-xs gap-1.5 rounded-xl shadow">
             <PhoneCall className="w-3.5 h-3.5 text-zinc-950 dark:text-zinc-950" />
-            <span>Dispatch Strategy Campaign</span>
+            <span>View Call Logs</span>
           </Button>
         </Link>
       </div>

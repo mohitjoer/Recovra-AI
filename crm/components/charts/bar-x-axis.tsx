@@ -35,7 +35,7 @@ export function BarXAxis({ maxLabels = 8, className = '' }: BarXAxisProps) {
           y={l.y}
           textAnchor="middle"
           fill="#71717a"
-          fontSize={10}
+          fontSize={12}
           fontFamily="monospace"
         >
           {l.text}

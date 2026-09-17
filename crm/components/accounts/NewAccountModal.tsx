@@ -48,7 +48,7 @@ export function NewAccountModal({ onClose, onSuccess }: NewAccountModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-5">
+      <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <h2 className="text-base font-bold text-white">Create Debtor Account</h2>
           <button

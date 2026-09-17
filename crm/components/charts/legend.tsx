@@ -127,7 +127,7 @@ export function LegendItemComponent({
     <div
       onMouseEnter={() => onHover(index)}
       onMouseLeave={() => onHover(null)}
-      className={`group flex items-center justify-between gap-2.5 text-xs px-3 py-2 rounded-xl border transition-all duration-150 cursor-pointer overflow-hidden ${
+      className={`group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 text-xs px-3 py-2 rounded-xl border transition-all duration-150 cursor-pointer overflow-hidden ${
         isHovered
           ? 'bg-zinc-100 border-zinc-400 text-zinc-950 shadow-sm dark:bg-zinc-800/90 dark:border-zinc-700 dark:text-white'
           : isAnyHovered
@@ -156,7 +156,7 @@ export function LegendLabel({ className = '' }: { className?: string }) {
   const { item } = useLegendItem();
 
   return (
-    <span className={`font-semibold min-w-0 flex-1 truncate text-zinc-800 group-hover:text-zinc-950 dark:text-zinc-300 dark:group-hover:text-white transition-colors ${className}`}>
+    <span className={`font-semibold min-w-0 break-words text-zinc-800 group-hover:text-zinc-950 dark:text-zinc-300 dark:group-hover:text-white transition-colors ${className}`}>
       {item.label}
     </span>
   );
@@ -192,7 +192,7 @@ export function LegendProgress({ className = '' }: { className?: string }) {
   const color = item.color || '#ffffff';
 
   return (
-    <div className={`w-12 sm:w-16 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden shrink-0 ${className}`}>
+    <div className={`col-start-2 col-span-2 w-full h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden shrink-0 ${className}`}>
       <div
         className="h-full rounded-full transition-[width] duration-300"
         style={{ width: `${pct}%`, backgroundColor: color }}
