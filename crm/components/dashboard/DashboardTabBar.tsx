@@ -42,9 +42,9 @@ export function DashboardTabBar({
   setShowFilterDropdown,
 }: DashboardTabBarProps) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+    <div className="flex min-w-0 flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 pb-1">
       {/* Segmented Pill Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-1 [&>button]:shrink-0">
         <Button
           size="sm"
           variant={activeTab === 'all' ? 'secondary' : 'ghost'}
@@ -114,8 +114,8 @@ export function DashboardTabBar({
       </div>
 
       {/* Search & Filter Dropdown */}
-      <div className="flex items-center gap-2">
-        <div className="relative w-full sm:w-64">
+      <div className="flex min-w-0 items-center gap-2 2xl:shrink-0">
+        <div className="relative min-w-0 flex-1 2xl:w-64">
           <Search className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-2.5" />
           <Input
             placeholder="Search debtor, ID..."

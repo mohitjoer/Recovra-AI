@@ -59,7 +59,7 @@ export function LiveTranscriptView({
               >
                 <div className="flex items-center gap-2 text-[10px] text-zinc-400">
                   <span className={`font-bold ${isAgent ? 'text-white' : 'text-zinc-300'}`}>
-                    {isAgent ? 'AI Agent (Alex)' : selectedAccount?.name || 'Debtor'}
+                    {isAgent ? 'Recovra Specialist (Alex)' : selectedAccount?.name || 'Debtor'}
                   </span>
                   <span>{msg.timestamp}</span>
                   {msg.sentiment && (

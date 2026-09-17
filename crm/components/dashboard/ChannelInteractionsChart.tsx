@@ -22,8 +22,8 @@ export function ChannelInteractionsChart() {
   const total = pieData.reduce((acc, curr) => acc + curr.value, 0);
 
   return (
-    <Card className="p-5 space-y-4 h-full flex flex-col justify-between">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#202024] transition-colors">
+    <Card className="min-w-0 p-5 space-y-4 h-full flex flex-col justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#202024] transition-colors">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <Split className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
@@ -41,7 +41,7 @@ export function ChannelInteractionsChart() {
         </span>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center justify-around gap-4 py-1">
+      <div className="flex flex-wrap items-center justify-around gap-4 py-1">
         {/* User PieChart Component */}
         <div className="flex items-center justify-center">
           <PieChart data={pieData} innerRadius={55} size={180}>
@@ -53,7 +53,7 @@ export function ChannelInteractionsChart() {
         </div>
 
         {/* Channel Details Legend */}
-        <div className="flex flex-col gap-2.5 w-full sm:w-auto min-w-[150px]">
+        <div className="flex min-w-0 basis-[220px] flex-1 max-w-[320px] flex-col gap-2.5">
           {pieData.map((item) => {
             const pct = Math.round((item.value / total) * 100);
             return (

@@ -8,7 +8,7 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 const ROUTE_LABELS: Record<string, { category: string; title: string }> = {
   '/dashboard': { category: 'Portfolio', title: 'Dashboard' },
   '/accounts': { category: 'Accounts', title: 'Debtor Directory' },
-  '/campaigns': { category: 'Outreach', title: 'Campaign Matrix' },
+  '/logs': { category: 'Activity', title: 'Call Logs & Transcripts' },
   '/database': { category: 'Ledger', title: 'Portfolio Database' },
 };
 
@@ -22,20 +22,20 @@ export default function Header() {
   };
 
   return (
-    <header className="h-14 border-b border-zinc-200 dark:border-[#1e1e22] bg-white dark:bg-[#09090b] px-6 md:px-8 flex items-center justify-between shrink-0 w-full z-20 transition-colors duration-200 select-none">
+    <header className="h-14 border-b border-zinc-200 dark:border-[#1e1e22] bg-white dark:bg-[#09090b] px-6 md:px-8 flex items-center justify-between gap-3 min-w-0 shrink-0 w-full z-20 transition-colors duration-200 select-none">
       {/* Left: Breadcrumbs / Section Title */}
-      <div className="flex items-center gap-2 text-xs">
-        <span className="text-zinc-500 dark:text-zinc-400 font-medium">
+      <div className="flex min-w-0 items-center gap-2 text-xs">
+        <span className="shrink-0 text-zinc-500 dark:text-zinc-400 font-medium">
           {currentRoute.category}
         </span>
-        <span className="text-zinc-300 dark:text-zinc-700 font-bold">/</span>
-        <span className="text-zinc-900 dark:text-zinc-100 font-bold tracking-tight text-sm">
+        <span className="shrink-0 text-zinc-300 dark:text-zinc-700 font-bold">/</span>
+        <span title={currentRoute.title} className="min-w-0 truncate text-zinc-900 dark:text-zinc-100 font-bold tracking-tight text-sm">
           {currentRoute.title}
         </span>
       </div>
 
       {/* Right: Theme Toggle (Light / Dark) */}
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <button
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}

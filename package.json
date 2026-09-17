@@ -6,6 +6,6 @@
     "dev": "npm --prefix crm run dev",
     "build": "npm --prefix crm run build",
     "start": "npm --prefix crm start",
-    "agent": "python3 agent/agent.py dev"
+    "agent": "uv run --directory voice_agent python agent.py dev"
   }
 }

@@ -43,7 +43,7 @@ export function MasterAccountTable({
   renderStatusBadge,
 }: MasterAccountTableProps) {
   return (
-    <Card className="lg:col-span-7 overflow-hidden">
+    <Card className="min-w-0 xl:col-span-7 overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>

@@ -29,17 +29,17 @@ export function AccountDetailPane({
 }: AccountDetailPaneProps) {
   if (!selectedAccount) {
     return (
-      <Card className="lg:col-span-5 p-12 text-center text-xs text-zinc-500">
+      <Card className="min-w-0 xl:col-span-5 p-12 text-center text-xs text-zinc-500">
         Select an account from the ledger to inspect details.
       </Card>
     );
   }
 
   return (
-    <div className="lg:col-span-5 space-y-4">
+    <div className="min-w-0 xl:col-span-5 space-y-4">
       {/* Header Dossier Card */}
       <Card className="p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar className="w-11 h-11 text-sm font-bold">
               <AvatarFallback>{selectedAccount.name.slice(0, 2).toUpperCase()}</AvatarFallback>
@@ -52,16 +52,16 @@ export function AccountDetailPane({
             </div>
           </div>
 
-          <Link href="/campaigns">
+          <Link href="/logs">
             <Button size="sm" variant="default" className="gap-1.5 font-bold">
               <PhoneCall className="w-3.5 h-3.5 text-zinc-950 dark:text-zinc-950" />
-              <span>Queue Outreach</span>
+              <span>View Call History</span>
             </Button>
           </Link>
         </div>
 
         {/* Quick Status Bar */}
-        <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-[#18181d] text-xs transition-colors">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-[#18181d] text-xs transition-colors">
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-zinc-500 font-semibold uppercase tracking-wider">Status:</span>
             {renderStatusBadge(selectedAccount.status, selectedAccount.daysPastDue)}
@@ -181,10 +181,10 @@ export function AccountDetailPane({
 
         {/* Action Buttons */}
         <div className="pt-1 flex items-center justify-end gap-2 text-xs">
-          <Link href="/campaigns">
+          <Link href="/logs">
             <Button size="sm" variant="default" className="gap-1.5 font-bold">
               <PhoneCall className="w-3.5 h-3.5 text-zinc-950 dark:text-zinc-950" />
-              <span>Dispatch Campaign</span>
+              <span>View Call Logs</span>
             </Button>
           </Link>
         </div>

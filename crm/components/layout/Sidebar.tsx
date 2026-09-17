@@ -7,7 +7,7 @@ import { useSession, signOut } from '@/lib/auth-client';
 import {
   LayoutDashboard,
   Users,
-  Megaphone,
+  FileText,
   Headphones,
   Radio,
   Database,
@@ -38,7 +38,7 @@ const SECTIONS: SidebarSection[] = [
   {
     title: 'ACTIVITY',
     items: [
-      { label: 'Campaigns', href: '/campaigns', icon: Megaphone },
+      { label: 'Call Logs', href: '/logs', icon: FileText },
       { label: 'Portfolio Ledger', href: '/database', icon: Database },
     ]
   }
@@ -59,6 +59,32 @@ export default function Sidebar() {
   };
 
   return (
+    <>
+      <nav aria-label="Mobile navigation" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-zinc-200 bg-white p-2 dark:border-[#1e1e22] dark:bg-[#09090b] md:hidden">
+        {SECTIONS.flatMap((section) => section.items).map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={pathname === item.href ? 'page' : undefined}
+            className={`flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-medium ${
+              pathname === item.href
+                ? 'bg-zinc-900 text-white dark:bg-[#1c1c20]'
+                : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-[#141417]'
+            }`}
+          >
+            <item.icon className="h-4 w-4" />
+            {item.label}
+          </Link>
+        ))}
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-[#141417]"
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </button>
+      </nav>
     <aside className="w-64 h-[100dvh] max-h-[100dvh] sticky top-0 bg-white dark:bg-[#09090b] border-r border-zinc-200 dark:border-[#1e1e22] flex flex-col justify-between hidden md:flex shrink-0 select-none overflow-hidden transition-colors duration-200">
       <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         {/* Workspace Brand Header */}
@@ -144,5 +170,6 @@ export default function Sidebar() {
         </div>
       </div>
     </aside>
+    </>
   );
 }

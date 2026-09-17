@@ -34,8 +34,8 @@ export function OutreachOutcomeRingChart() {
   const total = ringData.reduce((acc, curr) => acc + (Number(curr.value) || 0), 0);
 
   return (
-    <Card className="p-5 space-y-4 h-full flex flex-col justify-between">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#202024] transition-colors">
+    <Card className="min-w-0 p-5 space-y-4 h-full flex flex-col justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#202024] transition-colors">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
@@ -53,7 +53,7 @@ export function OutreachOutcomeRingChart() {
         </span>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center justify-around gap-4 py-1">
+      <div className="flex flex-wrap items-center justify-around gap-4 py-1">
         {/* User RingChart Component */}
         <div className="flex items-center justify-center shrink-0">
           <RingChart
@@ -70,7 +70,7 @@ export function OutreachOutcomeRingChart() {
         </div>
 
         {/* User Legend Component */}
-        <div className="w-full sm:w-auto flex-1 min-w-[220px] max-w-[320px]">
+        <div className="min-w-0 basis-[220px] flex-1 max-w-[320px]">
           <Legend
             hoveredIndex={hoveredIndex}
             items={ringData}

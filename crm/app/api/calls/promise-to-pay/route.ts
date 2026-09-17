@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, getDebtorByAccountNumber, updateDebtorByAccountNumber } from '@/lib/db';
 import { Note } from '@/lib/types';
+import { isAgentOrSessionAuthorized } from '@/lib/agent-auth';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await isAgentOrSessionAuthorized(req))) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { accountId, amount, date, method } = await req.json();
 
     if (!accountId || !amount || !date) {
@@ -39,7 +44,7 @@ export async function POST(req: NextRequest) {
           id: `n-${Date.now()}`,
           text: `Promise to Pay scheduled: $${amount.toFixed(2)} on ${date} via ${method}`,
           date: new Date().toISOString().split('T')[0],
-          author: 'AI Voice Agent (LiveKit)',
+          author: 'AI Voice Agent',
         };
 
         const updated = await db.updateAccount(accountId, {

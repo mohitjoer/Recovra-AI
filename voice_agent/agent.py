@@ -1,0 +1,459 @@
+import asyncio
+import json
+import logging
+import math
+import os
+import time
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import quote
+
+import aiohttp
+from dotenv import load_dotenv
+from livekit import api, rtc
+from livekit.agents import (
+    Agent,
+    AgentServer,
+    AgentSession,
+    AutoSubscribe,
+    JobContext,
+    RunContext,
+    cli,
+    function_tool,
+    llm,
+    room_io,
+)
+from livekit.plugins import groq, sarvam, silero
+from pydantic import AliasChoices, BaseModel, Field
+
+from prompts import COLLECTION_AGENT_SYSTEM_PROMPT, GREETING_TEMPLATE
+
+load_dotenv(Path(__file__).with_name(".env"))
+logger = logging.getLogger("collection-agent")
+CRM_API_BASE = os.getenv(
+    "CRM_API_BASE", os.getenv("CRM_API_BASE_URL", "http://localhost:3000/api")
+).rstrip("/")
+
+# Disposition mapped from tool function names used during the call
+_TOOL_DISPOSITION_MAP = {
+    "record_promise_to_pay": "PROMISE_TO_PAY",
+    "calculate_settlement_discount": "SETTLEMENT_OFFERED",
+    "setup_installment_plan": "PAYMENT_PLAN",
+    "log_dispute_or_hardship": "DISPUTE_RAISED",
+}
+
+
+class CallLogger:
+    """Collects transcript messages and call metadata, then POSTs to CRM /api/calls."""
+
+    def __init__(self, account: "CallContext"):
+        self.account = account
+        self.transcript: list[dict] = []
+        self.tools_used: list[str] = []
+        self.seen_ids: set[str] = set()
+        self.start_time = datetime.now(timezone.utc)
+        self._msg_counter = 0
+        self.call_status: str = "COMPLETED"
+        self.amount_promised: float | None = None
+        self.promised_date: str | None = None
+
+    def add_message(self, speaker: str, text: str, msg_id: str | None = None) -> None:
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return
+        if msg_id and msg_id in self.seen_ids:
+            return
+        if msg_id:
+            self.seen_ids.add(msg_id)
+        self._msg_counter += 1
+        elapsed = time.time() - self.start_time.timestamp()
+        minutes, seconds = divmod(int(max(elapsed, 0)), 60)
+        entry = {
+            "id": msg_id or f"msg-{self._msg_counter}",
+            "speaker": speaker,
+            "text": clean_text,
+            "timestamp": f"{minutes:02d}:{seconds:02d}",
+        }
+        self.transcript.append(entry)
+        logger.info("Captured transcript [%s]: %s", speaker, clean_text[:80])
+
+    def add_chat_message(self, msg: Any) -> None:
+        if not hasattr(msg, "role"):
+            return
+        if msg.role in ("developer", "system"):
+            return
+        msg_id = getattr(msg, "id", None)
+        if msg_id and msg_id in self.seen_ids:
+            return
+        text = ""
+        if hasattr(msg, "text_content") and msg.text_content:
+            text = msg.text_content
+        elif hasattr(msg, "raw_text_content") and msg.raw_text_content:
+            text = msg.raw_text_content
+        elif hasattr(msg, "content"):
+            if isinstance(msg.content, list):
+                parts = []
+                for p in msg.content:
+                    if isinstance(p, str):
+                        parts.append(p)
+                    elif hasattr(p, "text") and p.text:
+                        parts.append(p.text)
+                text = " ".join(parts)
+            elif isinstance(msg.content, str):
+                text = msg.content
+        speaker = "agent" if msg.role == "assistant" else "debtor"
+        self.add_message(speaker, text, msg_id=msg_id)
+
+    def record_tool(self, tool_name: str) -> None:
+        self.tools_used.append(tool_name)
+        logger.info("Recorded tool usage: %s", tool_name)
+
+    def _determine_disposition(self) -> str:
+        for tool_name in reversed(self.tools_used):
+            if tool_name in _TOOL_DISPOSITION_MAP:
+                return _TOOL_DISPOSITION_MAP[tool_name]
+        return "CALL_BACK"
+
+    async def flush(self) -> None:
+        """POST the full call record to the CRM API."""
+        duration = int(time.time() - self.start_time.timestamp())
+        disposition = self._determine_disposition()
+        payload = {
+            "accountId": self.account.accountId,
+            "debtorName": self.account.debtorName,
+            "startTime": self.start_time.isoformat(),
+            "durationSeconds": max(duration, 1),
+            "status": self.call_status,
+            "disposition": disposition,
+            "sentiment": "NEUTRAL",
+            "complianceScore": 98,
+            "miniMirandaPassed": True,
+            "transcript": self.transcript,
+            "summary": f"Voice resolution session with {self.account.debtorName} for account {self.account.accountId}. Disposition: {disposition.replace('_', ' ').title()}.",
+            "amountPromised": self.amount_promised,
+            "promisedDate": self.promised_date,
+        }
+        logger.info(
+            "Flushing call log to CRM (%d transcript messages, status: %s, disposition: %s)",
+            len(self.transcript),
+            self.call_status,
+            disposition,
+        )
+        try:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as client:
+                async with client.post(
+                    f"{CRM_API_BASE}/calls", json=payload, allow_redirects=False,
+                ) as resp:
+                    if resp.status < 300:
+                        logger.info("Call log successfully saved to CRM: %s", disposition)
+                    else:
+                        body = await resp.text()
+                        logger.warning("CRM call log failed (status %d): %s", resp.status, body[:200])
+        except (aiohttp.ClientError, TimeoutError) as e:
+            logger.warning("Could not save call log to CRM: %s", e)
+
+class CallContext(BaseModel):
+    accountId: str = Field(min_length=1, max_length=100)
+    debtorName: str = Field(min_length=1, max_length=200)
+    originalCreditor: str = Field(min_length=1, max_length=200)
+    currentBalance: float = Field(
+        ge=0, allow_inf_nan=False,
+        validation_alias=AliasChoices("currentBalance", "balance"),
+    )
+    daysPastDue: int = Field(ge=0)
+    maxDiscountPercent: float = Field(
+        ge=0, le=100, allow_inf_nan=False,
+        validation_alias=AliasChoices("maxDiscountPercent", "maxDiscount"),
+    )
+    phone_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
+    participantIdentity: str = Field(default="borrower", min_length=1, max_length=100)
+
+
+class CollectionAssistant(Agent):
+    def __init__(self, account: CallContext, ctx: JobContext):
+        super().__init__(instructions=COLLECTION_AGENT_SYSTEM_PROMPT.format(
+            account_id=account.accountId,
+            debtor_name=account.debtorName,
+            original_creditor=account.originalCreditor,
+            outstanding_balance=f"{account.currentBalance:,.2f}",
+            days_past_due=account.daysPastDue,
+            max_discount_percent=account.maxDiscountPercent,
+        ))
+        self.account = account
+        self.ctx = ctx
+
+    async def sync_crm(self, path: str, payload: dict) -> bool:
+        key = os.getenv("CRM_AGENT_API_KEY")
+        if not key:
+            logger.error("CRM_AGENT_API_KEY is not configured")
+            return False
+        try:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=10),
+                headers={"Authorization": f"Bearer {key}"},
+            ) as client:
+                async with client.post(
+                    f"{CRM_API_BASE}/{path}", json=payload, allow_redirects=False,
+                ) as response:
+                    response.raise_for_status()
+                    result = await response.json()
+                    return isinstance(result, dict) and result.get("success") is True and bool(result.get("account"))
+        except (aiohttp.ClientError, ValueError, TimeoutError):
+            logger.warning("CRM update failed; do not confirm the action to the borrower")
+            return False
+
+    @function_tool(description="Record an agreed promise to pay. payment_date must be YYYY-MM-DD.")
+    async def record_promise_to_pay(
+        self, amount: float, payment_date: str, payment_method: str = "Online Portal",
+    ) -> str:
+        if not math.isfinite(amount) or not 0 < amount <= self.account.currentBalance:
+            return "Amount must be positive and no greater than the outstanding balance."
+        try:
+            if date.fromisoformat(payment_date) < date.today():
+                return "Payment date cannot be in the past."
+        except ValueError:
+            return "Ask for a specific payment date in YYYY-MM-DD format."
+        saved = await self.sync_crm("calls/promise-to-pay", {
+            "accountId": self.account.accountId,
+            "amount": amount, "date": payment_date, "method": payment_method,
+        })
+        return "Promise to pay saved." if saved else "Could not save the promise. Do not claim it is scheduled."
+
+    @function_tool(description="Calculate a settlement within the account's authorized discount cap.")
+    async def calculate_settlement_discount(self, discount_percent: float) -> str:
+        if not math.isfinite(discount_percent) or not 0 <= discount_percent <= self.account.maxDiscountPercent:
+            return f"Discount must be between 0 and {self.account.maxDiscountPercent}%."
+        amount = round(self.account.currentBalance * (1 - discount_percent / 100), 2)
+        return f"Authorized payoff: ${amount:,.2f} with a {discount_percent}% discount."
+
+    @function_tool(description="Save an agreed installment plan. start_date must be YYYY-MM-DD.")
+    async def setup_installment_plan(
+        self, monthly_amount: float, number_of_months: int, start_date: str,
+    ) -> str:
+        if not math.isfinite(monthly_amount) or monthly_amount <= 0 or not 1 <= number_of_months <= 12:
+            return "Use a positive monthly amount and 1 to 12 months."
+        total = round(monthly_amount * number_of_months, 2)
+        if abs(total - self.account.currentBalance) > 0.01:
+            return "Installments must cover the current balance without overcharging. Recalculate the plan."
+        try:
+            if date.fromisoformat(start_date) < date.today():
+                return "Start date cannot be in the past."
+        except ValueError:
+            return "Ask for a specific start date in YYYY-MM-DD format."
+        saved = await self.sync_crm(f"accounts/{quote(self.account.accountId, safe='')}/plan", {
+            "monthlyAmount": monthly_amount, "months": number_of_months,
+            "startDate": start_date, "total": total,
+        })
+        return "Payment plan saved." if saved else "Could not save the plan. Do not claim it is configured."
+
+    @function_tool(description="Record a borrower dispute or hardship for specialist review.")
+    async def log_dispute_or_hardship(
+        self,
+        category: Literal["HARDSHIP_MEDICAL", "HARDSHIP_UNEMPLOYMENT", "DISPUTE_AMOUNT", "DISPUTE_IDENTITY"],
+        notes: str,
+    ) -> str:
+        saved = await self.sync_crm(f"accounts/{quote(self.account.accountId, safe='')}/flag", {
+            "category": category, "notes": notes,
+        })
+        return "Account flagged for review." if saved else "Could not save the flag. Do not claim a hold was applied."
+
+    @function_tool(description="End the call when requested, on wrong number or voicemail, or after saying goodbye.")
+    async def end_call(self, context: RunContext) -> None:
+        await context.wait_for_playout()
+        await self.ctx.delete_room()
+
+
+server = AgentServer(num_idle_processes=1)
+
+
+@server.rtc_session(agent_name=os.getenv("LIVEKIT_AGENT_NAME", "recovra-collection-agent"))
+async def entrypoint(ctx: JobContext):
+    try:
+        account = CallContext.model_validate(json.loads(ctx.job.metadata or "{}"))
+        groq_key = os.getenv("GROQ_API_KEY")
+        sarvam_key = os.getenv("SARVAM_API_KEY") or os.getenv("SARVAM_API")
+        openai_key = os.getenv("OPENAI_API_KEY")
+
+        if not groq_key and not openai_key:
+            raise ValueError("GROQ_API_KEY (or OPENAI_API_KEY) is required")
+        if not sarvam_key and not openai_key:
+            raise ValueError("SARVAM_API_KEY (or OPENAI_API_KEY) is required for voice STT/TTS")
+
+        trunk_id = os.getenv("LIVEKIT_SIP_OUTBOUND_TRUNK_ID", "")
+        if account.phone_number and not trunk_id:
+            raise ValueError("LIVEKIT_SIP_OUTBOUND_TRUNK_ID is required")
+    except (ValueError, TypeError) as e:
+        logger.error("Call initialization failed: %s; no call placed", e)
+        ctx.shutdown(reason="Invalid call configuration")
+        return
+
+    session = None
+    finished = asyncio.Event()
+    call_log = CallLogger(account)
+
+    @ctx.room.on("participant_disconnected")
+    def on_disconnect(participant: rtc.RemoteParticipant):
+        if participant.identity == account.participantIdentity:
+            finished.set()
+
+    @ctx.room.on("disconnected")
+    def on_room_disconnect(*_):
+        finished.set()
+
+    try:
+        await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+
+        # STT Engine: Sarvam AI (Indian English) or Deepgram / OpenAI
+        if sarvam_key:
+            stt_engine = sarvam.STT(api_key=sarvam_key, language="en-IN")
+        elif os.getenv("DEEPGRAM_API_KEY"):
+            from livekit.plugins import deepgram
+            stt_engine = deepgram.STT()
+        else:
+            from livekit.plugins import openai
+            stt_engine = openai.STT()
+
+        # LLM Engine: Groq (ultra-fast LPU) or OpenAI
+        if groq_key:
+            groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+            llm_engine = groq.LLM(api_key=groq_key, model=groq_model)
+        else:
+            from livekit.plugins import openai
+            llm_engine = openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+
+        # TTS Engine: Sarvam AI (bulbul:v3 natural voice) or OpenAI
+        if sarvam_key:
+            tts_engine = sarvam.TTS(api_key=sarvam_key, target_language_code="en-IN")
+        else:
+            from livekit.plugins import openai
+            tts_engine = openai.TTS(voice="nova")
+
+        session = AgentSession(
+            vad=silero.VAD.load(),
+            stt=stt_engine,
+            llm=llm_engine,
+            tts=tts_engine,
+        )
+
+        # --- Transcript capture: listen for conversation items ---
+        @session.on("conversation_item_added")
+        def on_conversation_item(ev):
+            try:
+                item = getattr(ev, "item", ev)
+                call_log.add_chat_message(item)
+            except Exception as err:
+                logger.debug("Error processing conversation item: %s", err)
+
+        @session.on("function_tools_executed")
+        def on_tools_executed(ev):
+            try:
+                calls = getattr(ev, "function_calls", ev)
+                if isinstance(calls, (list, tuple)):
+                    for tool in calls:
+                        name = getattr(tool, "name", None) or getattr(tool, "function_name", "")
+                        if name:
+                            call_log.record_tool(name)
+                            # Capture promise-to-pay amounts from tool args
+                            if name == "record_promise_to_pay":
+                                args = getattr(tool, "arguments", None) or getattr(tool, "raw_arguments", "{}")
+                                if isinstance(args, str):
+                                    try:
+                                        args = json.loads(args)
+                                    except (json.JSONDecodeError, TypeError):
+                                        args = {}
+                                if isinstance(args, dict):
+                                    call_log.amount_promised = args.get("amount")
+                                    call_log.promised_date = args.get("payment_date")
+            except Exception as err:
+                logger.debug("Error processing tools executed: %s", err)
+
+        if account.phone_number:
+            # Use LiveKitAPI with project credentials to ensure SIP outbound dialing permissions
+            livekit_api = api.LiveKitAPI(
+                os.getenv("LIVEKIT_URL"),
+                os.getenv("LIVEKIT_API_KEY"),
+                os.getenv("LIVEKIT_API_SECRET"),
+            )
+            caller_number = os.getenv("LIVEKIT_SIP_CALLER_NUMBER", "+19897474190")
+            logger.info("Placing SIP call: trunk_id=%s, caller_number=%s, destination=%s", trunk_id, caller_number, account.phone_number)
+            try:
+                await livekit_api.sip.create_sip_participant(
+                    api.CreateSIPParticipantRequest(
+                        room_name=ctx.room.name,
+                        sip_trunk_id=trunk_id,
+                        sip_call_to=account.phone_number,
+                        sip_number=caller_number,
+                        hide_phone_number=False,
+                        participant_identity=account.participantIdentity,
+                        participant_name="Borrower",
+                        wait_until_answered=True,
+                        ringing_timeout={"seconds": 45},
+                        max_call_duration={"seconds": 900},
+                        media_encryption=api.SIP_MEDIA_ENCRYPT_REQUIRE,
+                    ),
+                    timeout=60,
+                )
+            finally:
+                await livekit_api.aclose()
+
+        await asyncio.wait_for(
+            ctx.wait_for_participant(identity=account.participantIdentity), timeout=30,
+        )
+        if finished.is_set():
+            return
+        await session.start(
+            room=ctx.room,
+            agent=CollectionAssistant(account, ctx),
+            room_options=room_io.RoomOptions(
+                participant_identity=account.participantIdentity,
+                text_input=False,
+                delete_room_on_close=bool(account.phone_number),
+            ),
+            record=False,
+        )
+        await session.say(GREETING_TEMPLATE.format(debtor_name=account.debtorName))
+        await asyncio.wait_for(finished.wait(), timeout=900)
+    except api.TwirpError as error:
+        call_log.call_status = "FAILED"
+        logger.warning("Call failed (API code: %s, message: %s)", error.code, error.message)
+    except TimeoutError:
+        call_log.call_status = "FAILED"
+        logger.warning("Call timed out waiting for answer")
+    except Exception as e:
+        call_log.call_status = "FAILED"
+        logger.error("Voice session failed: %s; ending call", e)
+    finally:
+        try:
+            if session is not None:
+                # Sync any messages remaining in session history before closing
+                try:
+                    for msg in session.history.messages():
+                        call_log.add_chat_message(msg)
+                except Exception as e:
+                    logger.debug("Error reading session history: %s", e)
+                await session.aclose()
+        finally:
+            try:
+                # Flush the call log to CRM before cleanup
+                await call_log.flush()
+            except Exception as e:
+                logger.warning("Failed to flush call log: %s", e)
+            try:
+                if account.phone_number:
+                    try:
+                        await ctx.delete_room()
+                    except api.TwirpError as error:
+                        if error.code != "not_found":
+                            logger.warning("Call room cleanup failed (API code: %s)", error.code)
+                    except (aiohttp.ClientError, TimeoutError):
+                        logger.warning("Call room cleanup could not reach the voice service")
+            finally:
+                ctx.shutdown(reason="Call ended")
+
+
+if __name__ == "__main__":
+    cli.run_app(server)

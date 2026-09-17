@@ -31,4 +31,6 @@ RUN useradd -m -u 1001 agentuser && \
     chown -R agentuser:agentuser /app
 USER agentuser
 
+RUN python agent.py download-files
+
 CMD ["python", "agent.py", "start"]

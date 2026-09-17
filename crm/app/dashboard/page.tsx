@@ -11,6 +11,8 @@ import { AccountDetailPane } from '@/components/dashboard/AccountDetailPane';
 import { DailyInteractionsChart } from '@/components/dashboard/DailyInteractionsChart';
 import { ChannelInteractionsChart } from '@/components/dashboard/ChannelInteractionsChart';
 import { OutreachOutcomeRingChart } from '@/components/dashboard/OutreachOutcomeRingChart';
+import { DialerCallStatus } from '@/components/dialer/DialerCallStatus';
+import { useVoiceSession } from '@/lib/useVoiceSession';
 
 const EMPTY_ACCOUNTS: Account[] = [];
 const EMPTY_CALLS: CallRecord[] = [];
@@ -55,6 +57,8 @@ export default function DashboardPage() {
   const activeId = selectedAccountId || accounts[0]?.id || null;
   const selectedAccount = accounts.find((a) => a.id === activeId) || null;
   const recentCall = selectedAccount ? calls.find((c) => c.accountId === selectedAccount.id) || null : null;
+
+  const voiceSession = useVoiceSession(selectedAccount);
 
   const totalCount = accounts.length;
   const overdueCount = accounts.filter((a) => a.daysPastDue >= 30 && a.status !== 'SETTLED').length;
@@ -105,11 +109,17 @@ export default function DashboardPage() {
       />
 
       {/* Main Split Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-12">
+          <DialerCallStatus selectedAccount={selectedAccount} session={voiceSession} />
+        </div>
+
         <MasterAccountTable
           accounts={filteredAccounts}
           selectedAccountId={activeId}
-          onSelectAccount={(id) => setSelectedAccountId(id)}
+          onSelectAccount={(id) => {
+            if (!voiceSession.callActive) setSelectedAccountId(id);
+          }}
           renderStatusBadge={renderStatusBadge}
         />
 

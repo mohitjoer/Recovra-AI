@@ -16,10 +16,10 @@ const dailyData = Array.from({ length: 90 }, (_, i) => {
 
 export function DailyInteractionsChart() {
   return (
-    <Card className="p-5 space-y-4 h-full flex flex-col justify-between">
+    <Card className="min-w-0 p-5 space-y-4 h-full flex flex-col justify-between">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#202024] transition-colors">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Activity className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
             <CardTitle className="text-sm font-semibold text-zinc-900 dark:text-white tracking-tight">
               Interactions Made
@@ -45,8 +45,9 @@ export function DailyInteractionsChart() {
         </div>
       </div>
 
-      <div className="w-full pt-2">
+      <div className="w-full min-w-0 overflow-x-auto pt-2" tabIndex={0} role="region" aria-label="Daily interactions chart; scroll horizontally to view all dates">
         <BarChart
+          className="min-w-[1000px]"
           aspectRatio="4 / 1"
           barGap={0.1}
           data={dailyData}
