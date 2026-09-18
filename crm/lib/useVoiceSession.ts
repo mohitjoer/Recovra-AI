@@ -49,7 +49,12 @@ const initialState: VoiceState = {
 };
 
 function refreshRecords() {
-  void Promise.allSettled([mutate('/api/accounts'), mutate('/api/calls')]);
+  void Promise.allSettled([
+    mutate('/api/accounts'),
+    mutate('/api/calls'),
+    mutate('/api/dashboard/stats'),
+    mutate('/api/queue'),
+  ]);
 }
 
 function elapsed(session: VoiceSession) {

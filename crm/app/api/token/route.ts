@@ -75,9 +75,13 @@ export async function POST(req: NextRequest) {
     const participantName = `operator-${randomUUID()}`;
     const borrowerIdentity = `borrower-${account.id}`;
 
+    const settings = await db.getQueueSettings();
+    const companyName = settings.companyName || settings.brandName || 'Recovra';
+
     const metadataPayload: Record<string, unknown> = {
       accountId: account.id,
       debtorName: account.name,
+      companyName,
       originalCreditor: account.originalCreditor,
       currentBalance: account.currentBalance,
       daysPastDue: account.daysPastDue,

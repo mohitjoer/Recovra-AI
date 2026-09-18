@@ -32,6 +32,7 @@ export interface PromiseToPay {
 
 export interface Account {
   id: string;
+  userId?: string;
   name: string;
   phone: string;
   email: string;
@@ -73,6 +74,7 @@ export interface TranscriptMessage {
 
 export interface CallRecord {
   id: string;
+  userId?: string;
   accountId: string;
   debtorName: string;
   startTime: string;
@@ -90,6 +92,7 @@ export interface CallRecord {
 
 export interface Campaign {
   id: string;
+  userId?: string;
   name: string;
   targetBucket: string;
   totalAccounts: number;
@@ -99,4 +102,71 @@ export interface Campaign {
   recoveredAmount: number;
   status: 'RUNNING' | 'PAUSED' | 'SCHEDULED' | 'COMPLETED';
   createdAt: string;
+}
+
+export interface QueueSettings {
+  id: string;
+  userId?: string;
+  brandName?: string;
+  companyName?: string;
+  reattemptIntervalMinutes: number;
+  maxReattempts: number;
+  autoReattemptEnabled: boolean;
+  updatedAt: string;
+}
+
+export type QueuedCallStatus = 'QUEUED' | 'DUE' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'EXHAUSTED';
+
+export interface QueuedCall {
+  id: string;
+  userId?: string;
+  accountId: string;
+  debtorName: string;
+  phoneNumber: string;
+  originalCreditor: string;
+  currentBalance: number;
+  lastAttemptAt: string;
+  lastDisposition: CallDisposition;
+  attemptCount: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  status: QueuedCallStatus;
+  createdAt: string;
+  notes?: string;
+}
+
+export interface DailyInteractionPoint {
+  day: string;
+  date: string;
+  value: number;
+  [key: string]: unknown;
+}
+
+export interface DashboardStats {
+  dailyTrend: DailyInteractionPoint[];
+  trendSummary: {
+    total: number;
+    avgPerDay: number;
+    peak: number;
+    daysCount: number;
+  };
+  channelBreakdown: {
+    voice: number;
+    message: number;
+    email: number;
+    total: number;
+  };
+  outreachOutcome: {
+    completed: number;
+    responded: number;
+    notResponded: number;
+    totalSessions: number;
+  };
+  portfolioSummary: {
+    totalAccounts: number;
+    totalBalance: number;
+    totalOverdue: number;
+    promisedAmount: number;
+    queuedCallsCount: number;
+  };
 }

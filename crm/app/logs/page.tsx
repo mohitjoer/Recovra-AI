@@ -1,14 +1,10 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import Link from 'next/link';
+import React, { useState, useMemo, useEffect, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import useSWR from 'swr';
 import {
-  LayoutDashboard,
-  Phone,
   Clock,
-  Shield,
-  ChevronDown,
   ChevronRight,
   Search,
   Filter,
@@ -19,18 +15,17 @@ import {
   Voicemail,
   Loader2,
   FileText,
-  TrendingUp,
   PhoneOff,
+  X,
 } from 'lucide-react';
 import { CallRecord, CallDisposition } from '@/lib/types';
 import { fetcher } from '@/lib/fetcher';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Button } from '@/components/ui/button';
+import { CallDetailDrawer } from '@/components/history/CallDetailDrawer';
 
 type StatusFilter = 'ALL' | CallRecord['status'];
 type DispositionFilter = 'ALL' | CallDisposition;
 
-const STATUS_META: Record<CallRecord['status'], { label: string; icon: React.ReactNode; className: string }> = {
+export const STATUS_META: Record<CallRecord['status'], { label: string; icon: React.ReactNode; className: string }> = {
   COMPLETED: {
     label: 'Completed',
     icon: <CheckCircle2 className="w-3 h-3" />,
@@ -53,7 +48,7 @@ const STATUS_META: Record<CallRecord['status'], { label: string; icon: React.Rea
   },
 };
 
-const SENTIMENT_META: Record<string, { color: string }> = {
+export const SENTIMENT_META: Record<string, { color: string }> = {
   POSITIVE: { color: 'text-emerald-600 dark:text-emerald-400' },
   NEUTRAL: { color: 'text-zinc-500 dark:text-zinc-400' },
   DEFENSIVE: { color: 'text-amber-600 dark:text-amber-400' },
@@ -61,13 +56,13 @@ const SENTIMENT_META: Record<string, { color: string }> = {
   ANGRY: { color: 'text-red-600 dark:text-red-400' },
 };
 
-function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function formatDate(iso: string): string {
+export function formatDate(iso: string): string {
   try {
     const d = new Date(iso);
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -76,7 +71,7 @@ function formatDate(iso: string): string {
   }
 }
 
-function formatTime(iso: string): string {
+export function formatTime(iso: string): string {
   try {
     const d = new Date(iso);
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -84,6 +79,10 @@ function formatTime(iso: string): string {
     return '';
   }
 }
+
+const subscribeNoop = () => () => {};
+const returnTrue = () => true;
+const returnFalse = () => false;
 
 export default function LogsPage() {
   const { data, isLoading } = useSWR<{ calls: CallRecord[] }>('/api/calls', fetcher, {
@@ -95,8 +94,20 @@ export default function LogsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [dispositionFilter, setDispositionFilter] = useState<DispositionFilter>('ALL');
-  const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
+  const [selectedCall, setSelectedCall] = useState<CallRecord | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+
+  // SSR-safe mount detection — avoids useEffect setState flicker
+  const mounted = useSyncExternalStore(subscribeNoop, returnTrue, returnFalse);
+
+  // Close side panel with Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedCall(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const filtered = useMemo(() => {
     return calls.filter((call) => {
@@ -115,69 +126,8 @@ export default function LogsPage() {
     });
   }, [calls, searchQuery, statusFilter, dispositionFilter]);
 
-  // Stats
-  const totalCalls = calls.length;
-  const completedCalls = calls.filter((c) => c.status === 'COMPLETED').length;
-  const avgDuration = totalCalls > 0 ? Math.round(calls.reduce((a, c) => a + c.durationSeconds, 0) / totalCalls) : 0;
-  const avgCompliance = totalCalls > 0 ? Math.round(calls.reduce((a, c) => a + c.complianceScore, 0) / totalCalls) : 0;
-  const totalPromised = calls.reduce((a, c) => a + (c.amountPromised || 0), 0);
-
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Call Logs & Transcripts"
-        description="Complete audit trail of all AI voice collection sessions with full transcripts and compliance scores."
-        action={
-          <Link href="/dashboard">
-            <Button variant="default" className="font-bold px-4 py-2.5 rounded-xl shadow-sm">
-              <LayoutDashboard className="w-4 h-4 text-zinc-950 dark:text-zinc-950" />
-              <span>Back to Dashboard</span>
-            </Button>
-          </Link>
-        }
-      />
-
-      {/* Summary Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 mb-1">
-            <Phone className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Total Calls</span>
-          </div>
-          <div className="text-2xl font-bold text-zinc-900 dark:text-white">{totalCalls}</div>
-        </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 mb-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Completed</span>
-          </div>
-          <div className="text-2xl font-bold text-zinc-900 dark:text-white">{completedCalls}</div>
-        </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 mb-1">
-            <Clock className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Avg Duration</span>
-          </div>
-          <div className="text-2xl font-bold text-zinc-900 dark:text-white">{formatDuration(avgDuration)}</div>
-        </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 mb-1">
-            <Shield className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Avg Compliance</span>
-          </div>
-          <div className="text-2xl font-bold text-zinc-900 dark:text-white">{avgCompliance}%</div>
-        </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 mb-1">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Total Promised</span>
-          </div>
-          <div className="text-2xl font-bold text-zinc-900 dark:text-white">
-            ${totalPromised.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-          </div>
-        </div>
-      </div>
-
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -206,15 +156,15 @@ export default function LogsPage() {
         </button>
       </div>
 
-      {/* Filter Dropdowns */}
+      {/* Expanded Filter Options */}
       {showFilters && (
-        <div className="flex flex-wrap gap-3 p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Status</label>
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-4 items-center">
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider block">Status</label>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-              className="block px-3 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-zinc-300 dark:focus:ring-zinc-600"
+              className="text-xs px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 focus:outline-none"
             >
               <option value="ALL">All Statuses</option>
               <option value="COMPLETED">Completed</option>
@@ -223,12 +173,12 @@ export default function LogsPage() {
               <option value="VOICEMAIL">Voicemail</option>
             </select>
           </div>
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Disposition</label>
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider block">Disposition</label>
             <select
               value={dispositionFilter}
               onChange={(e) => setDispositionFilter(e.target.value as DispositionFilter)}
-              className="block px-3 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-zinc-300 dark:focus:ring-zinc-600"
+              className="text-xs px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 focus:outline-none"
             >
               <option value="ALL">All Dispositions</option>
               <option value="PROMISE_TO_PAY">Promise to Pay</option>
@@ -255,198 +205,112 @@ export default function LogsPage() {
         </div>
       )}
 
-      {/* Call Log List */}
-      <div className="space-y-2">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-6 h-6 text-zinc-400 animate-spin" />
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-20 space-y-3">
-            <PhoneOff className="w-10 h-10 mx-auto text-zinc-300 dark:text-zinc-600" />
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              {calls.length === 0 ? 'No call logs recorded yet.' : 'No calls match your current filters.'}
-            </p>
-          </div>
-        ) : (
-          filtered.map((call) => {
-            const isExpanded = expandedCallId === call.id;
-            const statusMeta = STATUS_META[call.status];
-            const sentimentMeta = SENTIMENT_META[call.sentiment] || SENTIMENT_META.NEUTRAL;
+      {/* Call Logs Table */}
+      <div className="rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden transition-colors">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-[11px] text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800 uppercase tracking-wider font-semibold bg-zinc-50/70 dark:bg-zinc-900/50">
+              <tr>
+                <th className="py-3.5 pl-5">Call ID</th>
+                <th className="py-3.5">Debtor & Account</th>
+                <th className="py-3.5">Date & Time</th>
+                <th className="py-3.5">Duration</th>
+                <th className="py-3.5">Status</th>
+                <th className="py-3.5">Disposition</th>
+                <th className="py-3.5">Compliance</th>
+                <th className="py-3.5">Sentiment</th>
+                <th className="py-3.5 text-right pr-5">Transcript</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800/60 text-zinc-700 dark:text-zinc-300">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={9} className="py-20 text-center">
+                    <Loader2 className="w-6 h-6 text-zinc-400 animate-spin mx-auto" />
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-20 text-center">
+                    <PhoneOff className="w-10 h-10 mx-auto text-zinc-300 dark:text-zinc-600 mb-2" />
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      {calls.length === 0 ? 'No call logs recorded yet.' : 'No calls match your current filters.'}
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((call) => {
+                  const isSelected = selectedCall?.id === call.id;
+                  const statusMeta = STATUS_META[call.status];
+                  const sentimentMeta = SENTIMENT_META[call.sentiment] || SENTIMENT_META.NEUTRAL;
 
-            return (
-              <div
-                key={call.id}
-                className="rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-all hover:border-zinc-300 dark:hover:border-zinc-700"
-              >
-                {/* Call Row Header */}
-                <button
-                  onClick={() => setExpandedCallId(isExpanded ? null : call.id)}
-                  className="w-full px-5 py-4 flex items-center gap-4 cursor-pointer text-left"
-                >
-                  {/* Expand Chevron */}
-                  <div className="shrink-0 text-zinc-400 dark:text-zinc-500">
-                    {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                  </div>
-
-                  {/* Call ID & Time */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 font-mono">
-                        {call.id}
-                      </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${statusMeta.className}`}>
-                        {statusMeta.icon}
-                        {statusMeta.label}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-sm font-semibold text-zinc-900 dark:text-white">{call.debtorName}</span>
-                      <span className="text-xs text-zinc-400 dark:text-zinc-500">Acct: {call.accountId}</span>
-                    </div>
-                  </div>
-
-                  {/* Metrics */}
-                  <div className="hidden md:flex items-center gap-4 shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500">Date</div>
-                      <div className="font-medium text-zinc-700 dark:text-zinc-300">{formatDate(call.startTime)}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500">Time</div>
-                      <div className="font-medium text-zinc-700 dark:text-zinc-300">{formatTime(call.startTime)}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500">Duration</div>
-                      <div className="font-medium text-zinc-700 dark:text-zinc-300">{formatDuration(call.durationSeconds)}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500">Compliance</div>
-                      <div className={`font-bold ${call.complianceScore >= 90 ? 'text-emerald-600 dark:text-emerald-400' : call.complianceScore >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
-                        {call.complianceScore}%
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500">Sentiment</div>
-                      <div className={`font-bold capitalize ${sentimentMeta.color}`}>
-                        {call.sentiment.toLowerCase()}
-                      </div>
-                    </div>
-                  </div>
-                </button>
-
-                {/* Expanded Detail Panel */}
-                {isExpanded && (
-                  <div className="px-5 pb-5 space-y-4 border-t border-zinc-100 dark:border-zinc-800 animate-in fade-in slide-in-from-top-1 duration-200">
-                    {/* Mobile-visible metrics */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 md:hidden">
-                      <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Duration</span>
-                        <span className="font-bold text-zinc-900 dark:text-white">{formatDuration(call.durationSeconds)}</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Compliance</span>
-                        <span className="font-bold text-zinc-900 dark:text-white">{call.complianceScore}%</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Sentiment</span>
-                        <span className={`font-bold capitalize ${sentimentMeta.color}`}>{call.sentiment.toLowerCase()}</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Date</span>
-                        <span className="font-bold text-zinc-900 dark:text-white">{formatDate(call.startTime)}</span>
-                      </div>
-                    </div>
-
-                    {/* Disposition & Financial Details */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 md:pt-4">
-                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Disposition</span>
-                        <span className="font-bold text-zinc-900 dark:text-white mt-0.5 block">
+                  return (
+                    <tr
+                      key={call.id}
+                      tabIndex={0}
+                      role="button"
+                      onClick={() => setSelectedCall(call)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedCall(call); } }}
+                      className={`cursor-pointer transition-colors group ${
+                        isSelected
+                          ? 'bg-zinc-100 dark:bg-zinc-800/70'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                      }`}
+                    >
+                      <td className="py-3.5 pl-5">
+                        <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300">
+                          {call.id}
+                        </span>
+                      </td>
+                      <td className="py-3.5">
+                        <div className="font-bold text-zinc-900 dark:text-white text-sm group-hover:underline">
+                          {call.debtorName}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Acct: {call.accountId}
+                        </div>
+                      </td>
+                      <td className="py-3.5">
+                        <div className="font-medium text-zinc-800 dark:text-zinc-200">{formatDate(call.startTime)}</div>
+                        <div className="text-[11px] text-zinc-400 dark:text-zinc-500">{formatTime(call.startTime)}</div>
+                      </td>
+                      <td className="py-3.5 font-medium text-zinc-700 dark:text-zinc-300">
+                        {formatDuration(call.durationSeconds)}
+                      </td>
+                      <td className="py-3.5">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${statusMeta.className}`}>
+                          {statusMeta.icon}
+                          {statusMeta.label}
+                        </span>
+                      </td>
+                      <td className="py-3.5">
+                        <span className="font-semibold text-xs text-zinc-800 dark:text-zinc-200">
                           {call.disposition.replace(/_/g, ' ')}
                         </span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                        <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Mini-Miranda</span>
-                        <span className={`font-bold mt-0.5 block ${call.miniMirandaPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                          {call.miniMirandaPassed ? '✓ Passed' : '✗ Failed'}
+                      </td>
+                      <td className="py-3.5">
+                        <span className={`font-bold text-xs ${call.complianceScore >= 90 ? 'text-emerald-600 dark:text-emerald-400' : call.complianceScore >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
+                          {call.complianceScore}%
                         </span>
-                      </div>
-                      {call.amountPromised !== undefined && call.amountPromised > 0 && (
-                        <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                          <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Amount Promised</span>
-                          <span className="font-bold text-zinc-900 dark:text-white mt-0.5 block">
-                            ${call.amountPromised.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      )}
-                      {call.promisedDate && (
-                        <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                          <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Promised Date</span>
-                          <span className="font-bold text-zinc-900 dark:text-white mt-0.5 block">{call.promisedDate}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* AI Summary */}
-                    <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
-                      <div className="flex items-center gap-1.5 mb-1.5">
-                        <FileText className="w-3 h-3 text-zinc-400" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Call Summary</span>
-                      </div>
-                      <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">{call.summary}</p>
-                    </div>
-
-                    {/* Transcript */}
-                    {call.transcript && call.transcript.length > 0 ? (
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 overflow-hidden">
-                        <div className="px-4 py-2.5 bg-zinc-100 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-                          <MessageSquareText className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                            Voice Transcript — {call.transcript.length} messages
-                          </span>
-                        </div>
-                        <div className="max-h-80 overflow-y-auto p-4 space-y-3">
-                          {call.transcript.map((t) => (
-                            <div key={t.id} className="text-xs space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className={`font-bold ${
-                                  t.speaker === 'agent'
-                                    ? 'text-zinc-900 dark:text-white'
-                                    : t.speaker === 'system'
-                                    ? 'text-zinc-400 dark:text-zinc-500 italic'
-                                    : 'text-zinc-600 dark:text-zinc-300'
-                                }`}>
-                                  {t.speaker === 'agent' ? 'Recovra Specialist' : t.speaker === 'system' ? 'System' : call.debtorName}
-                                </span>
-                                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-mono">{t.timestamp}</span>
-                                {t.sentiment && (
-                                  <span className={`text-[9px] uppercase font-bold ${
-                                    SENTIMENT_META[t.sentiment.toUpperCase()]?.color || 'text-zinc-400'
-                                  }`}>
-                                    {t.sentiment}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-zinc-600 dark:text-zinc-300 pl-3 border-l-2 border-zinc-200 dark:border-zinc-700 leading-relaxed">
-                                {t.text}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-6 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-center">
-                        <AlertTriangle className="w-5 h-5 mx-auto text-zinc-300 dark:text-zinc-600 mb-2" />
-                        <p className="text-xs text-zinc-400 dark:text-zinc-500">No transcript available for this call.</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
+                      </td>
+                      <td className="py-3.5">
+                        <span className={`font-semibold capitalize text-xs ${sentimentMeta.color}`}>
+                          {call.sentiment.toLowerCase()}
+                        </span>
+                      </td>
+                      <td className="py-3.5 text-right pr-5">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-600 dark:text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white">
+                          View
+                          <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Result Count */}
@@ -454,6 +318,15 @@ export default function LogsPage() {
         <div className="text-center text-xs text-zinc-400 dark:text-zinc-500 py-2">
           Showing {filtered.length} of {calls.length} call{calls.length !== 1 ? 's' : ''}
         </div>
+      )}
+
+      {/* Slide-Over Side Panel for Call Detail & Transcript via Portal */}
+      {mounted && selectedCall && createPortal(
+        <CallDetailDrawer
+          call={selectedCall}
+          onClose={() => setSelectedCall(null)}
+        />,
+        document.body
       )}
     </div>
   );

@@ -16,9 +16,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Valid accountId is required' }, { status: 400 });
     }
 
-    const account = await db.getAccountById(body.accountId);
+    const userId = (session.user as any).id?.toString();
+    const account = await db.getAccountById(body.accountId, userId);
     if (!account) {
-      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Account not found or access denied' }, { status: 404 });
     }
 
     const rawPhone = typeof body.phoneNumber === 'string' && body.phoneNumber.trim()
@@ -44,9 +45,13 @@ export async function POST(req: NextRequest) {
     const roomName = `call-${randomUUID().slice(0, 12)}`;
     const participantIdentity = `borrower-${account.id}`;
 
+    const settings = await db.getQueueSettings(userId);
+    const companyName = settings.companyName || settings.brandName || 'Recovra';
+
     const metadata = JSON.stringify({
       accountId: account.id,
       debtorName: account.name,
+      companyName,
       originalCreditor: account.originalCreditor,
       currentBalance: account.currentBalance,
       daysPastDue: account.daysPastDue,
