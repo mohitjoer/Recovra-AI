@@ -25,12 +25,12 @@ export function CallDetailDrawer({ call, onClose }: CallDetailDrawerProps) {
         className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200 border-none p-0 w-full h-full cursor-default text-left"
       />
 
-      {/* Side Drawer Container pinned strictly to viewport top and bottom */}
-      <dialog
-        open
+      {/* Side Drawer Container pinned strictly to viewport right side */}
+      <div
+        role="dialog"
         aria-modal="true"
         aria-label={`Call Details - ${call.debtorName}`}
-        className="fixed top-0 bottom-0 right-0 z-[101] h-screen h-[100dvh] max-h-[100dvh] w-full sm:w-[520px] lg:w-[600px] bg-white dark:bg-[#0c0c0e] border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden m-0 p-0 animate-in slide-in-from-right duration-250"
+        className="fixed top-0 bottom-0 right-0 left-auto m-0 ml-auto z-[101] h-screen h-[100dvh] max-h-[100dvh] w-full sm:w-[520px] lg:w-[600px] bg-white dark:bg-[#0c0c0e] border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-250"
       >
         {/* Header */}
         <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-4 bg-white/90 dark:bg-[#0c0c0e]/90 backdrop-blur-md shrink-0">
@@ -195,7 +195,7 @@ export function CallDetailDrawer({ call, onClose }: CallDetailDrawerProps) {
             </div>
           </div>
         </div>
-      </dialog>
+      </div>
     </>
   );
 }

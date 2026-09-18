@@ -62,12 +62,12 @@ export function AccountDossierDrawer({
         className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity border-none p-0 w-full h-full cursor-default text-left"
       />
 
-      {/* Drawer Container */}
-      <dialog
-        open
+      {/* Drawer Container strictly pinned to right edge */}
+      <div
+        role="dialog"
         aria-modal="true"
         aria-label={`Account Details - ${account.name}`}
-        className="relative z-[101] w-full max-w-xl md:max-w-2xl bg-white dark:bg-[#09090b] border-l border-zinc-200 dark:border-[#1e1e22] shadow-2xl flex flex-col h-full max-h-screen overflow-hidden animate-in slide-in-from-right duration-200 m-0 p-0"
+        className="fixed inset-y-0 right-0 left-auto m-0 ml-auto z-[101] w-full max-w-xl md:max-w-2xl bg-white dark:bg-[#09090b] border-l border-zinc-200 dark:border-[#1e1e22] shadow-2xl flex flex-col h-full max-h-screen overflow-hidden animate-in slide-in-from-right duration-200"
       >
         {/* Drawer Header */}
         <div className="p-6 border-b border-zinc-200 dark:border-[#1e1e22] flex items-center justify-between shrink-0 bg-zinc-50/50 dark:bg-[#0c0c0e]">
@@ -99,7 +99,7 @@ export function AccountDossierDrawer({
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Inline Metadata Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 px-4 rounded-xl bg-zinc-50 dark:bg-[#121215] border border-zinc-200 dark:border-[#1e1e24] text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 py-3 px-4 rounded-xl bg-zinc-50 dark:bg-[#121215] border border-zinc-200 dark:border-[#1e1e24] text-xs">
             <div>
               <span className="text-[10px] uppercase font-bold text-zinc-400 block">Phone</span>
               <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
@@ -113,9 +113,15 @@ export function AccountDossierDrawer({
               </span>
             </div>
             <div>
+              <span className="text-[10px] uppercase font-bold text-zinc-400 block">Country</span>
+              <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate block">
+                {account.country || 'United States'}
+              </span>
+            </div>
+            <div>
               <span className="text-[10px] uppercase font-bold text-zinc-400 block">Balance</span>
               <span className="font-bold text-zinc-900 dark:text-white">
-                ${account.currentBalance.toLocaleString()}
+                ${account.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
             <div>
@@ -138,6 +144,22 @@ export function AccountDossierDrawer({
                   {account.originalCreditor}
                 </span>
               </div>
+              {account.overdueAmount != null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-600 dark:text-zinc-400">Overdue Balance:</span>
+                  <span className="font-semibold font-mono text-zinc-900 dark:text-white">
+                    ${account.overdueAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {account.predueAmount != null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-600 dark:text-zinc-400">Pre-due (Upcoming) Balance:</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                    ${account.predueAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-zinc-600 dark:text-zinc-400">Original Balance:</span>
                 <span className="font-medium text-zinc-800 dark:text-zinc-200">
@@ -248,7 +270,7 @@ export function AccountDossierDrawer({
             </button>
           </div>
         </div>
-      </dialog>
+      </div>
     </div>
   );
 }

@@ -178,19 +178,31 @@ class CallContext(BaseModel):
     )
     phone_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
     participantIdentity: str = Field(default="borrower", min_length=1, max_length=100)
+    customPrompt: str | None = None
+    greetingTemplate: str | None = None
 
 
 class CollectionAssistant(Agent):
     def __init__(self, account: CallContext, ctx: JobContext):
-        super().__init__(instructions=COLLECTION_AGENT_SYSTEM_PROMPT.format(
-            account_id=account.accountId,
-            debtor_name=account.debtorName,
-            company_name=account.companyName,
-            original_creditor=account.originalCreditor,
-            outstanding_balance=f"{account.currentBalance:,.2f}",
-            days_past_due=account.daysPastDue,
-            max_discount_percent=account.maxDiscountPercent,
-        ))
+        template = (
+            account.customPrompt.strip()
+            if account.customPrompt and account.customPrompt.strip()
+            else COLLECTION_AGENT_SYSTEM_PROMPT
+        )
+        format_vars = {
+            "account_id": account.accountId,
+            "debtor_name": account.debtorName,
+            "company_name": account.companyName,
+            "original_creditor": account.originalCreditor,
+            "outstanding_balance": f"{account.currentBalance:,.2f}",
+            "days_past_due": str(account.daysPastDue),
+            "max_discount_percent": str(account.maxDiscountPercent),
+        }
+        instructions = template
+        for k, v in format_vars.items():
+            instructions = instructions.replace(f"{{{k}}}", v)
+
+        super().__init__(instructions=instructions)
         self.account = account
         self.ctx = ctx
 
@@ -475,13 +487,18 @@ async def entrypoint(ctx: JobContext):
             ),
             record=False,
         )
+        active_greeting = (
+            account.greetingTemplate.strip()
+            if account.greetingTemplate and account.greetingTemplate.strip()
+            else GREETING_TEMPLATE
+        )
         greeting_text = (
-            GREETING_TEMPLATE.format(
+            active_greeting.format(
                 debtor_name=account.debtorName,
                 company_name=account.companyName,
             )
-            if "{company_name}" in GREETING_TEMPLATE
-            else GREETING_TEMPLATE.format(debtor_name=account.debtorName)
+            if "{company_name}" in active_greeting
+            else active_greeting.format(debtor_name=account.debtorName)
         )
         await session.say(greeting_text)
         await asyncio.wait_for(finished.wait(), timeout=900)

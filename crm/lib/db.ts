@@ -1,6 +1,17 @@
+import crypto from 'crypto';
 import { getDb } from './mongodb';
 import { DebtorDocument } from './mongo';
-import { Account, CallRecord, Campaign, Note, QueueSettings, QueuedCall, DashboardStats } from './types';
+import {
+  Account,
+  CallRecord,
+  Campaign,
+  Note,
+  QueueSettings,
+  QueuedCall,
+  DashboardStats,
+  WebhookLog,
+  InboundClientPayload,
+} from './types';
 
 function cleanDoc<T>(doc: any): T {
   if (!doc) return doc;
@@ -602,6 +613,278 @@ export const db = {
         promisedAmount,
         queuedCallsCount,
       },
+    };
+  },
+
+  getWebhookKey: async (userId: string): Promise<string> => {
+    const database = await getDb();
+    const settingId = `user_${userId}`;
+    const row = await database.collection<QueueSettings>('settings').findOne({ id: settingId });
+    if (row?.webhookKey) {
+      return row.webhookKey;
+    }
+    const newKey = `whsec_live_${crypto.randomBytes(16).toString('hex')}`;
+    await database.collection('settings').updateOne(
+      { id: settingId },
+      { $set: { webhookKey: newKey, updatedAt: new Date().toISOString() } },
+      { upsert: true }
+    );
+    return newKey;
+  },
+
+  regenerateWebhookKey: async (userId: string): Promise<string> => {
+    const database = await getDb();
+    const settingId = `user_${userId}`;
+    const newKey = `whsec_live_${crypto.randomBytes(16).toString('hex')}`;
+    await database.collection('settings').updateOne(
+      { id: settingId },
+      { $set: { webhookKey: newKey, updatedAt: new Date().toISOString() } },
+      { upsert: true }
+    );
+    return newKey;
+  },
+
+  getUserIdByWebhookKey: async (key: string): Promise<string | null> => {
+    if (!key || typeof key !== 'string') return null;
+    const database = await getDb();
+    const row = await database.collection<QueueSettings>('settings').findOne({ webhookKey: key.trim() });
+    if (!row) return null;
+    return row.userId || row.id.replace('user_', '') || null;
+  },
+
+  addWebhookLog: async (log: Omit<WebhookLog, 'id'>): Promise<WebhookLog> => {
+    const database = await getDb();
+    const id = `whlog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const fullLog: WebhookLog = {
+      id,
+      ...log,
+    };
+    await database.collection<WebhookLog>('webhook_logs').insertOne(fullLog as any);
+    return fullLog;
+  },
+
+  getWebhookLogs: async (userId: string, limit = 50): Promise<WebhookLog[]> => {
+    const database = await getDb();
+    const rows = await database
+      .collection<WebhookLog>('webhook_logs')
+      .find({ userId })
+      .sort({ timestamp: -1 })
+      .limit(limit)
+      .toArray();
+    return rows.map(cleanDoc<WebhookLog>);
+  },
+
+  ingestClientFromWebhook: async (
+    userId: string,
+    client: InboundClientPayload
+  ): Promise<{
+    account?: Account;
+    isNew: boolean;
+    action: 'CREATED' | 'UPDATED' | 'DELETED' | 'SKIPPED';
+    queued?: boolean;
+    message?: string;
+  }> => {
+    const database = await getDb();
+    const name = (client.name || 'Client Debtor').trim();
+    const email = (client.email || '').trim().toLowerCase();
+    const rawPhone = (client.phoneNumber || client.phone || '').trim();
+    const phone = rawPhone || '+1-000-000-0000';
+    const country = (client.country || client.countryCode || 'United States').trim();
+    const overdueAmount = Number(client.overdueAmount || 0);
+    const predueAmount = Number(client.predueAmount || 0);
+    const totalBalance = Math.max(0, overdueAmount + predueAmount);
+
+    const externalUserId = (
+      client.metadata?.userId ||
+      (client.metadata as any)?.user_id ||
+      client.externalUserId ||
+      (client as any)?.user_id ||
+      (client as any)?.userId ||
+      ''
+    ).toString().trim();
+
+    const metadata = client.metadata || (externalUserId ? { userId: externalUserId } : undefined);
+
+    // Multi-tenant search: check if account already exists for this tenant
+    const queryConditions: any[] = [];
+    if (externalUserId) {
+      queryConditions.push({ externalUserId });
+      queryConditions.push({ 'metadata.userId': externalUserId });
+    }
+    if (client.accountNumber) queryConditions.push({ accountNumber: client.accountNumber });
+    if (rawPhone) queryConditions.push({ phone: rawPhone });
+    if (email) queryConditions.push({ email });
+
+    let existing: Account | null = null;
+    if (queryConditions.length > 0) {
+      const found = await database.collection<Account>('accounts').findOne({
+        userId,
+        $or: queryConditions,
+      });
+      if (found) existing = cleanDoc<Account>(found);
+    }
+
+    // 1. If both amounts are 0 (or less), remove the record and cancel queued calls
+    if (overdueAmount <= 0 && predueAmount <= 0) {
+      if (existing) {
+        await database.collection('accounts').deleteOne({ id: existing.id, userId });
+        await database.collection('queued_calls').deleteMany({ accountId: existing.id, userId });
+
+        return {
+          account: existing,
+          isNew: false,
+          action: 'DELETED',
+          queued: false,
+          message: `Both amounts are $0.00. Debtor account ${existing.id} (${existing.name}) and active queued calls were removed.`,
+        };
+      }
+
+      return {
+        isNew: false,
+        action: 'SKIPPED',
+        queued: false,
+        message: 'Both overdue and pre-due amounts are $0.00. Record skipped; no debtor created.',
+      };
+    }
+
+    const settings = await db.getQueueSettings(userId);
+    const creditorName = client.originalCreditor?.trim() || settings.companyName || settings.brandName || 'Recovra Portfolio';
+
+    let account: Account;
+    let isNew = false;
+    let action: 'CREATED' | 'UPDATED' = 'CREATED';
+
+    if (existing) {
+      // 2. Update existing account
+      action = 'UPDATED';
+      const updatedNotes = [
+        {
+          id: `n-${Date.now()}`,
+          text: `Webhook sync update: Overdue set to $${overdueAmount.toFixed(2)}, Pre-due $${predueAmount.toFixed(2)}${externalUserId ? `, User ID: ${externalUserId}` : ''}.`,
+          date: new Date().toISOString().split('T')[0],
+          author: 'Inbound Webhook',
+        },
+        ...(existing.notes || []),
+      ];
+
+      const updates: Partial<Account> = {
+        name: name || existing.name,
+        email: email || existing.email,
+        phone: phone || existing.phone,
+        country: country || existing.country,
+        overdueAmount,
+        predueAmount,
+        currentBalance: overdueAmount > 0 ? overdueAmount : totalBalance,
+        lastContactDate: new Date().toISOString().split('T')[0],
+        notes: updatedNotes,
+      };
+
+      if (externalUserId) {
+        updates.externalUserId = externalUserId;
+      }
+      if (metadata) {
+        updates.metadata = { ...(existing.metadata || {}), ...metadata };
+      }
+      if (client.accountNumber) {
+        updates.accountNumber = client.accountNumber;
+      }
+      if (client.originalCreditor) {
+        updates.originalCreditor = client.originalCreditor;
+      }
+
+      const updated = await database.collection<Account>('accounts').findOneAndUpdate(
+        { id: existing.id, userId },
+        { $set: updates },
+        { returnDocument: 'after' }
+      );
+      account = updated ? cleanDoc<Account>(updated) : { ...existing, ...updates };
+    } else {
+      // 3. Create new account
+      isNew = true;
+      action = 'CREATED';
+      const newAccId = `ACC-${Math.floor(10000 + Math.random() * 90000)}`;
+      const newAccount: Account = {
+        id: newAccId,
+        userId,
+        name,
+        email,
+        phone,
+        country,
+        overdueAmount,
+        predueAmount,
+        externalUserId: externalUserId || undefined,
+        metadata: metadata || undefined,
+        originalCreditor: creditorName,
+        accountNumber: client.accountNumber || `CLI-${Math.floor(100000 + Math.random() * 900000)}`,
+        originalBalance: totalBalance > 0 ? totalBalance : overdueAmount,
+        currentBalance: overdueAmount > 0 ? overdueAmount : totalBalance,
+        daysPastDue: overdueAmount > 0 ? 30 : 0,
+        bucket: '30_DPD',
+        status: 'ACTIVE',
+        riskScore: overdueAmount > 1000 ? 75 : 45,
+        maxDiscountPercent: 20,
+        notes: [
+          {
+            id: `n-${Date.now()}`,
+            text: `Debtor client ingested via Webhook. Country: ${country}, Overdue: $${overdueAmount.toFixed(2)}, Pre-due: $${predueAmount.toFixed(2)}${externalUserId ? `, User ID: ${externalUserId}` : ''}.`,
+            date: new Date().toISOString().split('T')[0],
+            author: 'Inbound Webhook',
+          },
+        ],
+      };
+
+      await db.addAccount(newAccount, userId);
+      account = newAccount;
+    }
+
+    // Auto-queue for collection outreach if overdue > 0
+    let queued = false;
+    if (overdueAmount > 0) {
+      try {
+        const existingQueued = await database.collection<QueuedCall>('queued_calls').findOne({
+          userId,
+          accountId: account.id,
+          status: { $in: ['QUEUED', 'DUE', 'IN_PROGRESS'] },
+        });
+
+        if (!existingQueued) {
+          const queuedCall: QueuedCall = {
+            id: `q-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            userId,
+            accountId: account.id,
+            debtorName: account.name,
+            phoneNumber: account.phone,
+            originalCreditor: account.originalCreditor,
+            currentBalance: account.currentBalance,
+            lastAttemptAt: new Date().toISOString(),
+            lastDisposition: 'NO_ANSWER',
+            attemptCount: 0,
+            maxAttempts: settings.maxReattempts || 3,
+            nextAttemptAt: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
+            status: 'QUEUED',
+            createdAt: new Date().toISOString(),
+            notes: `Auto-queued via Inbound Webhook (Overdue: $${overdueAmount.toFixed(2)})`,
+          };
+          await db.upsertQueuedCall(queuedCall, userId);
+          queued = true;
+        } else {
+          // If already queued, update debtor current balance on queued call record
+          await database.collection('queued_calls').updateOne(
+            { id: existingQueued.id, userId },
+            { $set: { currentBalance: account.currentBalance, debtorName: account.name, phoneNumber: account.phone } }
+          );
+        }
+      } catch (err) {
+        console.error('Failed to auto-queue call from webhook:', err);
+      }
+    }
+
+    return {
+      account,
+      isNew,
+      action,
+      queued,
+      message: `Account ${account.id} ${action.toLowerCase()} successfully.`,
     };
   },
 };
