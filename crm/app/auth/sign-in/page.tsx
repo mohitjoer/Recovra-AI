@@ -2,8 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Headphones, ShieldCheck, ArrowRight, Lock, Mail, Building2, AlertCircle } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Lock, Mail, Building2, AlertCircle } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 
 export default function SignInPage() {
@@ -41,12 +42,29 @@ export default function SignInPage() {
     <div className="min-h-[80vh] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-8 space-y-6 shadow-xl dark:shadow-2xl dark:shadow-black transition-colors">
         {/* Brand */}
-        <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center shadow-lg transition-colors">
-            <Headphones className="w-6 h-6 text-white dark:text-zinc-950" />
+        <div className="flex flex-col items-center text-center space-y-3">
+          <Link href="/" className="inline-block hover:opacity-85 transition-opacity pb-1">
+            <Image
+              src="/full_logo_dark.png"
+              alt="Recovra AI Logo"
+              width={140}
+              height={42}
+              priority
+              className="h-9 w-auto object-contain dark:hidden"
+            />
+            <Image
+              src="/full_logo.png"
+              alt="Recovra AI Logo"
+              width={140}
+              height={42}
+              priority
+              className="h-9 w-auto object-contain hidden dark:block"
+            />
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Sign in to Recovra</h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Enterprise Voice Recovery &amp; Debt Resolution SaaS</p>
           </div>
-          <h1 className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Sign in to Recovra</h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Enterprise Voice Recovery &amp; Debt Resolution SaaS</p>
         </div>
 
         {error && (

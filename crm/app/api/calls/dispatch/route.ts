@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
       maxDiscountPercent: account.maxDiscountPercent,
       phone_number: formattedPhone,
       participantIdentity,
+      customPrompt: settings.customPrompt || undefined,
+      greetingTemplate: settings.greetingTemplate || undefined,
     });
 
     const dispatch = await agentDispatchClient.createDispatch(roomName, agentName, { metadata });

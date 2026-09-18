@@ -1,421 +1,451 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import useSWR, { mutate } from 'swr';
+import React, { useState, useMemo } from 'react';
+import useSWR from 'swr';
+import { useSession, authClient } from '@/lib/auth-client';
+import { fetcher } from '@/lib/fetcher';
+import { CallRecord } from '@/lib/types';
 import {
-  Clock,
-  RotateCcw,
+  User,
   ShieldCheck,
+  CreditCard,
   Check,
   Loader2,
-  Sliders,
+  Clock,
+  Zap,
+  Lock,
   AlertCircle,
-  PhoneForwarded,
+  Radio,
+  Sliders,
   Sparkles,
-  Building2,
-  Cloud,
 } from 'lucide-react';
-import { QueueSettings } from '@/lib/types';
-import { fetcher } from '@/lib/fetcher';
-import { PageHeader } from '@/components/layout/PageHeader';
+import Link from 'next/link';
 
-const PRESET_INTERVALS = [
-  { label: '15 min', value: 15 },
-  { label: '30 min', value: 30 },
-  { label: '45 min', value: 45 },
-  { label: '1 hour', value: 60 },
-  { label: '2 hours', value: 120 },
-  { label: '4 hours', value: 240 },
-  { label: '24 hours', value: 1440 },
-];
-
-const PRESET_ATTEMPTS = [1, 2, 3, 4, 5];
+type SettingsTab = 'all' | 'billing' | 'account';
 
 export default function SettingsPage() {
-  // Queue Settings SWR
-  const { data: settings, isLoading: isQueueLoading } = useSWR<QueueSettings>(
-    '/api/settings',
+  const { data: session } = useSession();
+  const [activeTab, setActiveTab] = useState<SettingsTab>('all');
+
+  // Fetch real calls from database
+  const { data: callsData, isLoading: isCallsLoading } = useSWR<{ calls: CallRecord[] }>(
+    '/api/calls',
     fetcher,
     { revalidateOnFocus: false }
   );
 
-  // Form states
-  const [companyName, setCompanyName] = useState<string>('Recovra');
-  const [intervalMinutes, setIntervalMinutes] = useState<number>(60);
-  const [maxAttempts, setMaxAttempts] = useState<number>(3);
-  const [autoEnabled, setAutoEnabled] = useState<boolean>(true);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const calls = useMemo(() => callsData?.calls || [], [callsData]);
 
-  const initialLoadedRef = useRef(false);
-  const lastSavedRef = useRef<{
-    companyName: string;
-    intervalMinutes: number;
-    maxAttempts: number;
-    autoEnabled: boolean;
-  } | null>(null);
+  // Compute 100% real live voice telephony metrics
+  const RATE_PER_MINUTE = 0.12; // $0.12 / minute
+  const totalCalls = calls.length;
+  const completedCalls = calls.filter((c) => c.status === 'COMPLETED').length;
+  const totalDurationSeconds = calls.reduce((sum, c) => sum + (c.durationSeconds || 0), 0);
+  const totalExactMinutes = (totalDurationSeconds / 60).toFixed(1);
+  const billableMinutes = Math.ceil(totalDurationSeconds / 60);
+  const totalAccruedSpend = (billableMinutes * RATE_PER_MINUTE).toFixed(2);
+  const avgDurationSeconds = totalCalls > 0 ? Math.round(totalDurationSeconds / totalCalls) : 0;
 
-  useEffect(() => {
-    if (settings && !initialLoadedRef.current) {
-      const initialCompany = settings.companyName || settings.brandName || 'Recovra';
-      const initialInterval = settings.reattemptIntervalMinutes || 60;
-      const initialAttempts = settings.maxReattempts || 3;
-      const initialAuto = settings.autoReattemptEnabled ?? true;
+  // Real sub-component cost breakdown based strictly on actual billable minutes
+  const telephonyCost = (billableMinutes * 0.035).toFixed(2);
+  const transcriptionCost = (billableMinutes * 0.025).toFixed(2);
+  const reasoningCost = (billableMinutes * 0.02).toFixed(2);
+  const voiceSynthesisCost = (billableMinutes * 0.04).toFixed(2);
 
-      setCompanyName(initialCompany);
-      setIntervalMinutes(initialInterval);
-      setMaxAttempts(initialAttempts);
-      setAutoEnabled(initialAuto);
+  // User Account form state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordStatus, setPasswordStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
 
-      lastSavedRef.current = {
-        companyName: initialCompany,
-        intervalMinutes: initialInterval,
-        maxAttempts: initialAttempts,
-        autoEnabled: initialAuto,
-      };
-      initialLoadedRef.current = true;
+  const handlePasswordUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPassword || newPassword.length < 8) {
+      setPasswordStatus('error');
+      setPasswordMessage('New password must be at least 8 characters long.');
+      return;
     }
-  }, [settings]);
+    if (newPassword !== confirmPassword) {
+      setPasswordStatus('error');
+      setPasswordMessage('New password and confirmation do not match.');
+      return;
+    }
 
-  // Debounced auto-save effect
-  useEffect(() => {
-    if (!initialLoadedRef.current || !lastSavedRef.current) return;
+    setPasswordStatus('saving');
+    setPasswordMessage(null);
 
-    const currentData = {
-      companyName: companyName.trim() || 'Recovra',
-      intervalMinutes,
-      maxAttempts,
-      autoEnabled,
-    };
+    try {
+      const res = await authClient.changePassword({
+        newPassword,
+        currentPassword,
+        revokeOtherSessions: true,
+      });
 
-    const hasChanged =
-      currentData.companyName !== lastSavedRef.current.companyName ||
-      currentData.intervalMinutes !== lastSavedRef.current.intervalMinutes ||
-      currentData.maxAttempts !== lastSavedRef.current.maxAttempts ||
-      currentData.autoEnabled !== lastSavedRef.current.autoEnabled;
-
-    if (!hasChanged) return;
-
-    setSaveStatus('saving');
-    setSaveError(null);
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            reattemptIntervalMinutes: currentData.intervalMinutes,
-            maxReattempts: currentData.maxAttempts,
-            autoReattemptEnabled: currentData.autoEnabled,
-            companyName: currentData.companyName,
-            brandName: currentData.companyName,
-          }),
-        });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || 'Failed to update settings');
-        }
-
-        const updated = await res.json();
-        lastSavedRef.current = currentData;
-        mutate('/api/settings', updated, false);
-        mutate('/api/queue');
-        setSaveStatus('saved');
-        setTimeout(() => {
-          setSaveStatus((prev) => (prev === 'saved' ? 'idle' : prev));
-        }, 2500);
-      } catch (err: any) {
-        setSaveStatus('error');
-        setSaveError(err.message || 'Auto-save failed');
+      if (res?.error) {
+        throw new Error(res.error.message || 'Failed to update password');
       }
-    }, 450);
 
-    return () => clearTimeout(timer);
-  }, [companyName, intervalMinutes, maxAttempts, autoEnabled]);
-
-  const formatIntervalDisplay = (minutes: number) => {
-    if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    if (remainingMinutes === 0) {
-      return `${hours} hour${hours === 1 ? '' : 's'}`;
+      setPasswordStatus('saved');
+      setPasswordMessage('Account password updated successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => setPasswordStatus('idle'), 3500);
+    } catch (err: any) {
+      setPasswordStatus('error');
+      setPasswordMessage(err.message || 'Current password incorrect or update failed.');
     }
-    return `${hours}h ${remainingMinutes}m`;
+  };
+
+  const formatDurationDisplay = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  };
+
+  const formatDateDisplay = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    } catch {
+      return iso;
+    }
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <PageHeader
-        title="Settings"
-        description="Manage your brand identity, voice outreach policies, and unanswered call retry configuration."
-      />
+    <div className="space-y-8 max-w-5xl pb-20">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
+            Billing &amp; Account Controls
+          </h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+            Real-time voice telephony minutes, metered cost tracking, and operator account security.
+          </p>
+        </div>
 
-      {/* Auto-Save Status Bar */}
-      <div className="flex items-center justify-end border-b border-zinc-200 dark:border-zinc-800 pb-2">
-        <div className="flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 transition-colors">
-          {saveStatus === 'saving' && (
-            <span className="text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-500" />
-              <span>Saving changes...</span>
-            </span>
-          )}
-          {saveStatus === 'saved' && (
-            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5 text-emerald-500" />
-              <span>All changes autosaved</span>
-            </span>
-          )}
-          {saveStatus === 'error' && (
-            <span className="text-red-600 dark:text-red-400 flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-red-500" />
-              <span>{saveError || 'Save failed'}</span>
-            </span>
-          )}
-          {saveStatus === 'idle' && (
-            <span className="text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-              <Cloud className="w-3.5 h-3.5" />
-              <span>Autosave active</span>
-            </span>
-          )}
+        {/* Direct Link to Agent Controls */}
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <Link
+            href="/agent"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Agent Controls</span>
+          </Link>
+          <Link
+            href="/agent/prompt"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 transition-colors cursor-pointer shadow-xs"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Prompt Editor</span>
+          </Link>
         </div>
       </div>
 
-      {isQueueLoading ? (
-        <div className="flex items-center justify-center py-24">
-          <Loader2 className="w-8 h-8 text-zinc-400 animate-spin" />
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* Setting: Brand & Company Identity */}
-          <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-xs transition-colors">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Brand &amp; Organization Name</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    The company name spoken by the AI voice agent when calling debtors (&ldquo;I am calling from &#123;company name&#125;&rdquo;).
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200">
-                {companyName.trim() || 'Recovra'}
-              </span>
-            </div>
+      {/* Navigation Filter Tabs */}
+      <div className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-800 pb-px">
+        {[
+          { id: 'all', label: 'All Settings' },
+          { id: 'billing', label: 'Billing Per Minutes' },
+          { id: 'account', label: 'User Account Control' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id as SettingsTab)}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors border-b-2 cursor-pointer ${
+              activeTab === tab.id
+                ? 'border-zinc-900 text-zinc-900 dark:border-white dark:text-white bg-zinc-50/50 dark:bg-zinc-900/50'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-            <div className="pt-2 space-y-3">
-              <div className="space-y-1.5">
-                <label htmlFor="company-name-input" className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
-                  Company / Brand Name
-                </label>
-                <input
-                  id="company-name-input"
-                  type="text"
-                  maxLength={100}
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Acme Financial, Apex Capital, Recovra"
-                  className="w-full max-w-md px-3.5 py-2 text-xs font-semibold rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-zinc-400 placeholder:text-zinc-400"
-                />
+      <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {/* SECTION 1: BILLING PER MINUTES (ACTUAL DATABASE METRICS) */}
+        {(activeTab === 'all' || activeTab === 'billing') && (
+          <div className="py-8 first:pt-2 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-4 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-zinc-500" />
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  Billing Per Minutes
+                </h2>
               </div>
-
-              {/* Dynamic Spoken Script Live Preview */}
-              <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 space-y-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  Spoken Intro Script Preview
-                </div>
-                <p className="font-mono text-[11px] text-zinc-800 dark:text-zinc-200 italic">
-                  &ldquo;Hello, this is Alex calling from <span className="font-bold underline decoration-zinc-400 underline-offset-2 text-zinc-950 dark:text-white not-italic">{companyName.trim() || 'Recovra'}</span>. Am I speaking with [Debtor Name]?&rdquo;
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Policy Overview Callout */}
-          <div className="p-5 rounded-2xl bg-zinc-50 dark:bg-[#121214] border border-zinc-200 dark:border-[#222226] flex items-start gap-4">
-            <div className="p-2.5 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shrink-0 shadow-xs">
-              <PhoneForwarded className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 text-xs">
-              <div className="font-semibold text-zinc-900 dark:text-white text-sm">
-                Call Reattempt Engine Policy
-              </div>
-              <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                When a borrower fails to answer or an outbound attempt routes to voicemail, Recovra
-                automatically places the debtor account into the reattempt queue based on your
-                configured cadence below.
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                Pay-as-you-go metered billing calculated directly from actual outbound debtor call durations.
               </p>
             </div>
-          </div>
 
-          {/* Setting 1: Reattempt Time Gap */}
-          <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-xs transition-colors">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
-                  <Clock className="w-4 h-4" />
+            <div className="lg:col-span-8 space-y-6 max-w-xl">
+              {/* Telephony Usage Dashboard Card */}
+              <div className="p-5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-5">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      Actual Call Duration
+                    </span>
+                    <div className="text-lg font-bold text-zinc-900 dark:text-white">
+                      {isCallsLoading ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-zinc-400" />
+                      ) : (
+                        <>
+                          {totalExactMinutes} <span className="text-xs font-normal text-zinc-500">minutes recorded</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right space-y-0.5">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      Standard Rate
+                    </span>
+                    <div className="text-sm font-mono font-bold text-zinc-900 dark:text-white">
+                      ${RATE_PER_MINUTE.toFixed(2)} <span className="text-[11px] text-zinc-500">/ min</span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Reattempt Time Gap</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Minimum waiting duration between consecutive unanswered call attempts.
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200">
-                {formatIntervalDisplay(intervalMinutes)}
-              </span>
-            </div>
 
-            {/* Quick Presets */}
-            <div className="space-y-2 pt-2">
-              <div className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Preset intervals</div>
-              <div className="flex flex-wrap gap-2">
-                {PRESET_INTERVALS.map((preset) => {
-                  const isSelected = intervalMinutes === preset.value;
-                  return (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      onClick={() => setIntervalMinutes(preset.value)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-950 dark:border-white shadow-xs'
-                          : 'bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Custom Input */}
-            <div className="pt-2 flex items-center gap-3">
-              <span className="text-xs text-zinc-500 font-medium">Or custom minutes:</span>
-              <input
-                type="number"
-                min={5}
-                max={10080}
-                value={intervalMinutes}
-                onChange={(e) => setIntervalMinutes(Math.max(5, parseInt(e.target.value) || 5))}
-                className="w-28 px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-zinc-400"
-              />
-              <span className="text-xs text-zinc-400">minutes</span>
-            </div>
-          </div>
-
-          {/* Setting 2: Number of Reattempts */}
-          <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-xs transition-colors">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
-                  <RotateCcw className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Maximum Reattempts</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Maximum number of times Recovra will reattempt calling an unanswered debtor account.
-                  </p>
+                {/* Metrics Summary Row */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-zinc-200/80 dark:border-zinc-800">
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Accrued Usage</span>
+                    <div className="text-xs font-mono font-bold text-zinc-900 dark:text-white mt-0.5">
+                      ${totalAccruedSpend}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Recorded Calls</span>
+                    <div className="text-xs font-mono font-bold text-zinc-900 dark:text-white mt-0.5">
+                      {totalCalls} calls ({completedCalls} completed)
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Average Call</span>
+                    <div className="text-xs font-mono font-bold text-zinc-900 dark:text-white mt-0.5">
+                      {formatDurationDisplay(avgDurationSeconds)}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200">
-                {maxAttempts} {maxAttempts === 1 ? 'attempt' : 'attempts'} max
-              </span>
-            </div>
 
-            {/* Attempt Presets */}
-            <div className="space-y-2 pt-2">
-              <div className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Number of tries</div>
-              <div className="grid grid-cols-5 gap-2">
-                {PRESET_ATTEMPTS.map((count) => {
-                  const isSelected = maxAttempts === count;
-                  return (
-                    <button
-                      key={count}
-                      type="button"
-                      onClick={() => setMaxAttempts(count)}
-                      className={`py-2.5 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer ${
-                        isSelected
-                          ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-950 dark:border-white shadow-xs'
-                          : 'bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
-                      }`}
-                    >
-                      {count} {count === 1 ? 'Try' : 'Tries'}
-                    </button>
-                  );
-                })}
+              {/* Real Rate Cost Breakdown based on actual usage */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Cost Breakdown ({billableMinutes} billable minutes)
+                </div>
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
+                  <div className="p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                      <Radio className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Telephony SIP Trunking &amp; Audio Channels ($0.035/min)</span>
+                    </div>
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-white">${telephonyCost}</span>
+                  </div>
+                  <div className="p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                      <Zap className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Speech-to-Text Transcription ($0.025/min)</span>
+                    </div>
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-white">${transcriptionCost}</span>
+                  </div>
+                  <div className="p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                      <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Conversational Reasoning Engine ($0.020/min)</span>
+                    </div>
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-white">${reasoningCost}</span>
+                  </div>
+                  <div className="p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                      <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Neural Voice Synthesis ($0.040/min)</span>
+                    </div>
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-white">${voiceSynthesisCost}</span>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>
-                FDCPA / TCPA Compliance: Keeping reattempt caps within 3-4 attempts protects portfolio outreach reputation.
-              </span>
             </div>
           </div>
+        )}
 
-          {/* Setting 3: Auto-Reattempt Scheduler Active */}
-          <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-xs transition-colors">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
-                  <Sliders className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Autonomous Queue Scheduling</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Automatically enqueue unanswered calls into the reattempt backlog.
-                  </p>
+        {/* SECTION 2: USER ACCOUNT CONTROL (AUTHENTICATED SESSION) */}
+        {(activeTab === 'all' || activeTab === 'account') && (
+          <div className="py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-4 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-zinc-500" />
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  User Account Control
+                </h2>
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                Live authenticated operator session, portfolio credentials, and password security.
+              </p>
+            </div>
+
+            <div className="lg:col-span-8 space-y-6 max-w-xl">
+              {/* Profile Details Card */}
+              <div className="p-5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      Account Name
+                    </span>
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-white">
+                      {session?.user?.name || 'Recovery Officer'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      Verified Email
+                    </span>
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
+                      {session?.user?.email || '—'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      User Identifier
+                    </span>
+                    <div className="text-xs font-mono text-zinc-700 dark:text-zinc-300 truncate">
+                      {session?.user?.id || '—'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-semibold">
+                      Account Created
+                    </span>
+                    <div className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      {session?.user?.createdAt
+                        ? formatDateDisplay(String(session.user.createdAt))
+                        : 'Active'}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setAutoEnabled(!autoEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                  autoEnabled ? 'bg-zinc-900 dark:bg-white' : 'bg-zinc-300 dark:bg-zinc-700'
-                }`}
+
+              {/* Password Change Form */}
+              <form
+                onSubmit={handlePasswordUpdate}
+                className="p-5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-4"
               >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                    autoEnabled
-                      ? 'translate-x-6 bg-white dark:bg-zinc-900'
-                      : 'translate-x-1 bg-white dark:bg-zinc-400'
-                  }`}
-                />
-              </button>
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-zinc-500" />
+                  <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                    Update Account Password
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label htmlFor="current-pass-input" className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                      Current Password
+                    </label>
+                    <input
+                      id="current-pass-input"
+                      type="password"
+                      placeholder="••••••••••••"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white transition-colors"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="new-pass-input" className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                        New Password
+                      </label>
+                      <input
+                        id="new-pass-input"
+                        type="password"
+                        placeholder="At least 8 characters"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="confirm-pass-input" className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                        Confirm New Password
+                      </label>
+                      <input
+                        id="confirm-pass-input"
+                        type="password"
+                        placeholder="Confirm new password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white transition-colors"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {passwordStatus === 'error' && passwordMessage && (
+                  <div className="p-2.5 rounded-lg bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{passwordMessage}</span>
+                  </div>
+                )}
+                {passwordStatus === 'saved' && passwordMessage && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>{passwordMessage}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={passwordStatus === 'saving' || !newPassword || !currentPassword}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                  >
+                    {passwordStatus === 'saving' ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Updating...</span>
+                      </>
+                    ) : (
+                      <span>Update Password</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {/* Real Active Security Session Card */}
+              <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-white">
+                      Live Authenticated Session
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold uppercase">
+                    Active
+                  </span>
+                </div>
+                <div className="text-xs text-zinc-500">
+                  Signed in as <span className="font-semibold text-zinc-900 dark:text-white">{session?.user?.email || 'User'}</span>
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* Live Dynamic Policy Summary */}
-          <div className="p-4 rounded-xl bg-zinc-100 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>
-                <strong>Current Rule:</strong> Unanswered accounts will reattempt up to{' '}
-                <strong>{maxAttempts} times</strong>, spaced{' '}
-                <strong>{formatIntervalDisplay(intervalMinutes)}</strong> apart.
-              </span>
-            </div>
-          </div>
-
-          {/* Error Message if Auto-Save Fails */}
-          {saveStatus === 'error' && saveError && (
-            <div className="p-3.5 rounded-xl bg-red-50 text-red-800 border border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800 text-xs font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
-              {saveError}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
-

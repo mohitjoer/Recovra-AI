@@ -207,6 +207,8 @@ export function useVoiceSession(selectedAccount: Account | null) {
         update(session, { isConnecting: true, agentConnected: false, isSpeaking: 'idle' });
       };
       const finalized = new Set<string>();
+      // Subscription is explicitly unregistered via session.room?.removeAllListeners() in stop()
+      // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
       room
         .on(RoomEvent.ParticipantConnected, syncAgent)
         .on(RoomEvent.ParticipantDisconnected, () => {

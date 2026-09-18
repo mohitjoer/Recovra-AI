@@ -44,6 +44,12 @@ export async function POST(req: NextRequest) {
     if (typeof body.autoReattemptEnabled === 'boolean') {
       updates.autoReattemptEnabled = body.autoReattemptEnabled;
     }
+    if (typeof body.customPrompt === 'string') {
+      updates.customPrompt = body.customPrompt;
+    }
+    if (typeof body.greetingTemplate === 'string') {
+      updates.greetingTemplate = body.greetingTemplate;
+    }
 
     const updated = await db.updateQueueSettings(updates, tenant.userId);
     return NextResponse.json(updated);

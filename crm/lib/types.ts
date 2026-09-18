@@ -36,6 +36,11 @@ export interface Account {
   name: string;
   phone: string;
   email: string;
+  country?: string;
+  overdueAmount?: number;
+  predueAmount?: number;
+  externalUserId?: string;
+  metadata?: Record<string, any>;
   originalCreditor: string;
   accountNumber: string;
   originalBalance: number;
@@ -112,6 +117,9 @@ export interface QueueSettings {
   reattemptIntervalMinutes: number;
   maxReattempts: number;
   autoReattemptEnabled: boolean;
+  customPrompt?: string;
+  greetingTemplate?: string;
+  webhookKey?: string;
   updatedAt: string;
 }
 
@@ -169,4 +177,50 @@ export interface DashboardStats {
     promisedAmount: number;
     queuedCallsCount: number;
   };
+}
+
+export interface InboundClientPayload {
+  name: string;
+  email: string;
+  phone?: string;
+  phoneNumber?: string;
+  country?: string;
+  countryCode?: string;
+  overdueAmount: number;
+  predueAmount?: number;
+  accountNumber?: string;
+  originalCreditor?: string;
+  metadata?: {
+    userId?: string;
+    [key: string]: any;
+  };
+  externalUserId?: string;
+  notes?: string;
+}
+
+export interface WebhookLog {
+  id: string;
+  userId: string;
+  timestamp: string;
+  status: 'SUCCESS' | 'FAILED';
+  statusCode: number;
+  action?: 'CREATED' | 'UPDATED' | 'DELETED' | 'SKIPPED';
+  clientName?: string;
+  clientEmail?: string;
+  clientPhone?: string;
+  country?: string;
+  overdueAmount?: number;
+  predueAmount?: number;
+  accountId?: string;
+  payload: Record<string, any>;
+  response: Record<string, any>;
+  error?: string;
+  sourceIp?: string;
+}
+
+export interface WebhookConfig {
+  webhookUrl: string;
+  webhookKey: string;
+  totalReceived: number;
+  lastReceivedAt?: string;
 }

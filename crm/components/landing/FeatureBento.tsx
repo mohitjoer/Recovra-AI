@@ -71,7 +71,7 @@ export function FeatureBento() {
                   <div
                     key={i}
                     style={{ height: `${h}%` }}
-                    className="w-1.5 bg-zinc-800 dark:bg-zinc-200 rounded-full transition-all duration-300 audio-bar"
+                    className="w-1.5 bg-zinc-800 dark:bg-zinc-200 rounded-full transition-[height] duration-300 audio-bar"
                   />
                 ))}
               </div>

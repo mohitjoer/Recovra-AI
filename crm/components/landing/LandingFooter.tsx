@@ -2,16 +2,29 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 
 export function LandingFooter() {
   return (
     <footer className="py-14 px-6 md:px-12 border-t border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#09090b] text-xs text-zinc-500">
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-        <div className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center font-bold text-xs">
-            R
-          </div>
-          <span className="font-semibold text-zinc-900 dark:text-white tracking-tight">Recovra</span>
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center hover:opacity-85 transition-opacity">
+            <Image
+              src="/full_logo_dark.png"
+              alt="Recovra AI Logo"
+              width={96}
+              height={32}
+              className="h-5.5 w-auto object-contain dark:hidden"
+            />
+            <Image
+              src="/full_logo.png"
+              alt="Recovra AI Logo"
+              width={96}
+              height={32}
+              className="h-5.5 w-auto object-contain hidden dark:block"
+            />
+          </Link>
           <span className="text-zinc-300 dark:text-zinc-700">&bull;</span>
           <span className="text-zinc-500 dark:text-zinc-400">Collections that run themselves.</span>
         </div>
@@ -25,7 +38,7 @@ export function LandingFooter() {
           <a href="#compliance" className="hover:text-zinc-950 dark:hover:text-white transition-colors">Compliance</a>
           <a href="#faq" className="hover:text-zinc-950 dark:hover:text-white transition-colors">FAQ</a>
           <Link href="/dashboard" className="text-zinc-900 dark:text-zinc-200 font-semibold hover:underline">
-            Console
+            Dashboard
           </Link>
           <Link href="/auth/sign-in" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
             Sign In

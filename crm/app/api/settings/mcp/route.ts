@@ -51,15 +51,15 @@ export async function GET() {
 
     let isGlobalConfigured = false;
     try {
-      if (fs.existsSync(GLOBAL_CONFIG_PATH)) {
-        const raw = fs.readFileSync(GLOBAL_CONFIG_PATH, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (parsed.mcpServers && parsed.mcpServers['recovra-crm']) {
-          isGlobalConfigured = true;
-        }
+      // Must read at runtime to reflect user updates to global MCP configuration
+      // react-doctor-disable-next-line react-doctor/server-hoist-static-io
+      const raw = await fs.promises.readFile(GLOBAL_CONFIG_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed.mcpServers && parsed.mcpServers['recovra-crm']) {
+        isGlobalConfigured = true;
       }
     } catch {
-      // ignore
+      // ignore if file doesn't exist or is invalid JSON
     }
 
     const configs = {

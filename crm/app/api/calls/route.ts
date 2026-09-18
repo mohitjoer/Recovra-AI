@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { CallRecord } from '@/lib/types';
 import { getTenantFromRequest, unauthorizedResponse } from '@/lib/tenant';
 import { isAgentOrSessionAuthorized } from '@/lib/agent-auth';
+import { sendPostCallDebtorEmail } from '@/lib/email';
 
 export async function GET(req: NextRequest) {
   const tenant = await getTenantFromRequest(req);
@@ -25,8 +26,9 @@ export async function POST(req: NextRequest) {
 
     // Resolve owner tenant userId from associated account
     let resolvedUserId = tenant?.userId;
+    let account = null;
     if (body.accountId) {
-      const account = await db.getAccountById(body.accountId);
+      account = await db.getAccountById(body.accountId);
       if (account?.userId) {
         resolvedUserId = account.userId;
       }
@@ -54,6 +56,19 @@ export async function POST(req: NextRequest) {
 
     if (body.disposition === 'PROMISE_TO_PAY' && body.amountPromised && body.promisedDate) {
       await db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit', resolvedUserId);
+    }
+
+    // Send formal post-call summary email to debtor if email is registered on account
+    if (account && account.email) {
+      const settings = await db.getQueueSettings(resolvedUserId);
+      const companyName = settings.brandName || settings.companyName || 'Recovra';
+      sendPostCallDebtorEmail({
+        account,
+        call: newCall,
+        companyName,
+      }).catch((err) => {
+        console.error('[PostCallEmail] Failed to dispatch post-call email:', err?.message || err);
+      });
     }
 
     return NextResponse.json(newCall, { status: 201 });

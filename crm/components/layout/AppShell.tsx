@@ -23,7 +23,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col min-w-0 min-h-0 md:h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#f8f9fa] dark:bg-[#09090b] transition-colors duration-200">
         <Header />
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <main className="p-6 md:p-8 max-w-7xl w-full mx-auto">
+          <main className="px-6 md:px-8 pt-2 pb-8 md:pt-3 md:pb-8 max-w-7xl w-full mx-auto">
             {children}
           </main>
         </div>

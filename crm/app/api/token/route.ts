@@ -87,6 +87,8 @@ export async function POST(req: NextRequest) {
       daysPastDue: account.daysPastDue,
       maxDiscountPercent: account.maxDiscountPercent,
       participantIdentity: mode === 'phone' ? borrowerIdentity : participantName,
+      customPrompt: settings.customPrompt || undefined,
+      greetingTemplate: settings.greetingTemplate || undefined,
     };
 
     if (mode === 'phone' && formattedPhone) {

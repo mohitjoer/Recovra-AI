@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { ArrowUpRight, Sun, Moon } from 'lucide-react';
 import { useTheme } from '@/components/theme/ThemeProvider';
 
@@ -20,16 +21,29 @@ const NAV_LINKS = [
 ];
 
 export function LandingNav({ onOpenDemoModal }: LandingNavProps) {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, mounted } = useTheme();
+  const isDark = !mounted || theme === 'dark';
 
   return (
     <header className="h-16 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/80 dark:bg-[#09090b]/80 backdrop-blur-md px-6 md:px-12 flex items-center justify-between sticky top-0 z-50 transition-colors duration-200">
       <div className="flex items-center gap-8">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center font-bold text-xs tracking-tight shadow-xs transition-colors">
-            R
-          </div>
-          <span className="font-semibold text-sm text-zinc-900 dark:text-white tracking-tight">Recovra</span>
+        <Link href="/" className="flex items-center hover:opacity-85 transition-opacity">
+          <Image
+            src="/full_logo_dark.png"
+            alt="Recovra AI Logo"
+            width={120}
+            height={40}
+            priority
+            className="h-7 w-auto object-contain dark:hidden"
+          />
+          <Image
+            src="/full_logo.png"
+            alt="Recovra AI Logo"
+            width={120}
+            height={40}
+            priority
+            className="h-7 w-auto object-contain hidden dark:block"
+          />
         </Link>
 
         <nav className="hidden lg:flex items-center gap-6 text-xs text-zinc-600 dark:text-zinc-400 font-medium">
@@ -49,11 +63,12 @@ export function LandingNav({ onOpenDemoModal }: LandingNavProps) {
         {/* Theme Toggle Button (Icon only per rule) */}
         <button
           onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          suppressHydrationWarning
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer active:scale-95 shadow-xs"
         >
-          {theme === 'dark' ? (
+          {isDark ? (
             <Sun className="w-3.5 h-3.5 transition-transform duration-200 rotate-0 hover:rotate-45" />
           ) : (
             <Moon className="w-3.5 h-3.5 transition-transform duration-200 -rotate-12 hover:rotate-0 text-zinc-800" />
@@ -64,7 +79,7 @@ export function LandingNav({ onOpenDemoModal }: LandingNavProps) {
           href="/dashboard"
           className="text-xs text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white px-3.5 py-1.5 rounded-full border border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700 bg-zinc-100/80 dark:bg-zinc-900/50 transition-colors hidden sm:inline-flex items-center"
         >
-          Console
+          Dashboard
         </Link>
         <button
           onClick={onOpenDemoModal}
