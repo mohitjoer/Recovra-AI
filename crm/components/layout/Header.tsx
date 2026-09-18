@@ -9,7 +9,8 @@ const ROUTE_LABELS: Record<string, { category: string; title: string }> = {
   '/dashboard': { category: 'Portfolio', title: 'Dashboard' },
   '/accounts': { category: 'Accounts', title: 'Debtor Directory' },
   '/logs': { category: 'Activity', title: 'Call Logs & Transcripts' },
-  '/database': { category: 'Ledger', title: 'Portfolio Database' },
+  '/queue': { category: 'Activity', title: 'Queued Calls' },
+  '/settings': { category: 'System', title: 'Operational Settings' },
 };
 
 export default function Header() {
@@ -40,18 +41,12 @@ export default function Header() {
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="h-8 px-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-[#141416] dark:hover:bg-[#1f1f24] border border-zinc-200 dark:border-[#242428] flex items-center gap-1.5 text-xs text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer active:scale-95 shadow-sm"
+          className="w-8 h-8 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-[#141416] dark:hover:bg-[#1f1f24] border border-zinc-200 dark:border-[#242428] flex items-center justify-center text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer active:scale-95 shadow-sm"
         >
           {theme === 'dark' ? (
-            <>
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
-              <span className="font-semibold text-[11px]">Light</span>
-            </>
+            <Sun className="w-4 h-4 text-amber-400 transition-transform duration-200 rotate-0 hover:rotate-45" />
           ) : (
-            <>
-              <Moon className="w-3.5 h-3.5 text-zinc-700" />
-              <span className="font-semibold text-[11px]">Dark</span>
-            </>
+            <Moon className="w-4 h-4 text-zinc-700 transition-transform duration-200 -rotate-12 hover:rotate-0" />
           )}
         </button>
       </div>

@@ -1,17 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { CallRecord } from '@/lib/types';
+import { getTenantFromRequest, unauthorizedResponse } from '@/lib/tenant';
+import { isAgentOrSessionAuthorized } from '@/lib/agent-auth';
 
-export async function GET() {
-  const calls = await db.getCalls();
+export async function GET(req: NextRequest) {
+  const tenant = await getTenantFromRequest(req);
+  if (!tenant) {
+    return unauthorizedResponse();
+  }
+
+  const calls = await db.getCalls(tenant.userId);
   return NextResponse.json({ calls });
 }
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await isAgentOrSessionAuthorized(req))) {
+      return unauthorizedResponse();
+    }
+
+    const tenant = await getTenantFromRequest(req);
     const body = await req.json();
+
+    // Resolve owner tenant userId from associated account
+    let resolvedUserId = tenant?.userId;
+    if (body.accountId) {
+      const account = await db.getAccountById(body.accountId);
+      if (account?.userId) {
+        resolvedUserId = account.userId;
+      }
+    }
+
     const newCall: CallRecord = {
       id: `CALL-${Math.floor(1000 + Math.random() * 9000)}`,
+      userId: resolvedUserId,
       accountId: body.accountId,
       debtorName: body.debtorName,
       startTime: body.startTime || new Date().toISOString(),
@@ -27,10 +50,10 @@ export async function POST(req: NextRequest) {
       promisedDate: body.promisedDate,
     };
 
-    await db.addCall(newCall);
+    await db.addCall(newCall, resolvedUserId);
 
     if (body.disposition === 'PROMISE_TO_PAY' && body.amountPromised && body.promisedDate) {
-      await db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit');
+      await db.recordPromiseToPay(body.accountId, body.amountPromised, body.promisedDate, 'Scheduled Debit', resolvedUserId);
     }
 
     return NextResponse.json(newCall, { status: 201 });

@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Database, PhoneCall, ShieldCheck, CheckCircle2, type LucideIcon } from 'lucide-react';
+import { Database, PhoneCall, ShieldCheck, CheckCircle2, type LucideIcon, Workflow } from 'lucide-react';
 
 interface StageItem {
   step: string;
@@ -11,41 +13,44 @@ interface StageItem {
 const STAGES: StageItem[] = [
   {
     step: '01',
-    title: 'Ingest & Reconcile Ledger',
-    desc: 'Connect billing tools or upload delinquent accounts. Recovra unifies balances, contact details, payment history, and prior notes into one context graph.',
+    title: 'Ingest Overdue Accounts',
+    desc: 'Connect billing systems (Stripe, QuickBooks, CSV) or trigger via REST API. Recovra unifies debtor balance, contact details, and prior notes into an active account profile.',
     icon: Database,
   },
   {
     step: '02',
-    title: 'Autonomous Multi-Channel Outreach',
-    desc: 'Voice agents, WhatsApp messages, and SMS notifications deploy on automated cadences, escalating tone appropriately as invoices age.',
-    icon: PhoneCall,
+    title: 'Configure CFO Rules & Boundaries',
+    desc: 'Define maximum settlement discount caps, payment installment bounds, calling frequency limits, and daily calling hour windows for each portfolio.',
+    icon: ShieldCheck,
   },
   {
     step: '03',
-    title: 'In-Loop Verification & Negotiation',
-    desc: 'FDCPA Mini-Miranda disclosures and identity verification run before balance discussion. Agents negotiate settlements and split payment plans in real time.',
-    icon: ShieldCheck,
+    title: 'Autonomous Voice Outreach',
+    desc: 'Empathetic voice agents engage debtors with sub-250ms latency. The agent delivers mandatory Mini-Miranda disclosures and negotiates payment arrangements.',
+    icon: PhoneCall,
   },
   {
     step: '04',
     title: 'Instant Resolution & Ledger Sync',
-    desc: 'Promises to pay, dispute flags, and payment links are recorded immediately into your persistent CRM ledger with zero manual data entry.',
+    desc: 'When a debtor commits to a plan, Recovra sends an immediate payment link via SMS and automatically logs promises to pay into your CRM ledger.',
     icon: CheckCircle2,
   },
 ];
 
 export function HowItWorks() {
   return (
-    <section id="architecture" className="py-24 px-6 md:px-12 bg-[#09090b] border-t border-zinc-800/80">
+    <section id="architecture" className="py-24 px-6 md:px-12 bg-zinc-50 dark:bg-[#0c0c0e] border-t border-zinc-200 dark:border-zinc-800/80">
       <div className="max-w-5xl mx-auto space-y-12">
         <div className="max-w-3xl space-y-4">
-          <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">The Loop</p>
-          <h2 className="text-3xl sm:text-4xl font-semibold text-white tracking-tight leading-tight">
-            How Recovra orchestrates the path from overdue invoice to settled payment.
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono">
+            <Workflow className="w-3.5 h-3.5" />
+            <span>Execution Lifecycle</span>
+          </div>
+          <h2 className="text-3xl sm:text-4xl font-semibold text-zinc-900 dark:text-white tracking-tight leading-tight">
+            How Recovra resolves overdue balances end-to-end.
           </h2>
-          <p className="text-sm text-zinc-400 leading-relaxed">
-            Every step is automated, compliant, and visible inside your real-time operations console.
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+            Every step is automated, compliant with federal regulations, and visible inside your real-time operations console.
           </p>
         </div>
 
@@ -55,15 +60,15 @@ export function HowItWorks() {
             return (
               <div
                 key={s.step}
-                className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800/80 space-y-4 flex flex-col justify-between"
+                className="p-6 rounded-2xl bg-white dark:bg-zinc-900/40 border border-zinc-200 dark:border-zinc-800/80 space-y-4 flex flex-col justify-between shadow-xs"
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs text-zinc-500 font-semibold">{s.step}</span>
-                    <Icon className="w-4 h-4 text-zinc-400" />
+                    <span className="font-mono text-xs text-zinc-400 dark:text-zinc-500 font-bold">{s.step}</span>
+                    <Icon className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
                   </div>
-                  <h3 className="text-sm font-semibold text-white tracking-tight">{s.title}</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">{s.desc}</p>
+                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white tracking-tight">{s.title}</h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">{s.desc}</p>
                 </div>
               </div>
             );

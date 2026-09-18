@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getDb } from '@/lib/mongodb';
+import { getTenantFromRequest, unauthorizedResponse } from '@/lib/tenant';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const tables = await db.getDatabaseCollections();
+    const tenant = await getTenantFromRequest(req);
+    if (!tenant) {
+      return unauthorizedResponse();
+    }
+
+    const tables = await db.getDatabaseCollections(tenant.userId);
 
     return NextResponse.json({
       dbType: 'MongoDB Atlas Cluster',
@@ -19,11 +25,16 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const tenant = await getTenantFromRequest(req);
+    if (!tenant) {
+      return unauthorizedResponse();
+    }
+
     const body = await req.json();
     const database = await getDb();
 
     let collectionName = 'accounts';
-    let filter = {};
+    let filter: Record<string, any> = {};
 
     if (body.collection && typeof body.collection === 'string') {
       collectionName = body.collection;
@@ -42,8 +53,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Prohibit querying sensitive auth collections
+    const allowedCollections = ['accounts', 'calls', 'queued_calls', 'campaigns', 'settings'];
+    if (!allowedCollections.includes(collectionName)) {
+      return NextResponse.json(
+        { error: 'Access to this collection is restricted for multi-tenant security.' },
+        { status: 403 }
+      );
+    }
+
+    // Strictly scope all queries to the authenticated tenant's data
+    const scopedFilter: Record<string, any> = { ...filter };
+    if (collectionName === 'settings') {
+      scopedFilter.id = `user_${tenant.userId}`;
+    } else {
+      scopedFilter.userId = tenant.userId;
+    }
+
     const safeCollection = database.collection(collectionName);
-    const results = await safeCollection.find(filter).limit(25).toArray();
+    const results = await safeCollection.find(scopedFilter).limit(25).toArray();
 
     // Clean MongoDB _id to string for JSON output
     const cleanResults = results.map((r: any) => {

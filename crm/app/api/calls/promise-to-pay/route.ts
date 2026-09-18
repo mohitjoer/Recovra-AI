@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
             status: 'PENDING',
           },
           notes: [newNote, ...(existingAccount.notes || [])],
-        });
+        }, existingAccount.userId);
         updatedAccount = updated;
       }
     }

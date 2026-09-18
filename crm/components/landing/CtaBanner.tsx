@@ -1,31 +1,47 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
-export function CtaBanner() {
+export interface CtaBannerProps {
+  onOpenDemoModal?: () => void;
+}
+
+export function CtaBanner({ onOpenDemoModal }: CtaBannerProps) {
   return (
-    <section className="py-20 px-6 md:px-12 bg-[#09090b] border-t border-zinc-800/80 text-center">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          Stop chasing payments. Let AI do the follow-up.
+    <section className="py-24 px-6 md:px-12 bg-zinc-50 dark:bg-[#0c0c0e] border-t border-zinc-200 dark:border-zinc-800/80 text-center">
+      <div className="max-w-4xl mx-auto space-y-7">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>SOC 2 Type II Certified Architecture</span>
+        </div>
+
+        <h2 className="text-3xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-tight leading-tight">
+          Ready to put your collections on autopilot?
         </h2>
-        <p className="text-sm sm:text-base text-zinc-400 max-w-xl mx-auto">
-          Get started in minutes. Connect your overdue accounts, launch compliant voice and messaging campaigns, and recover what is owed to you.
+        <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 max-w-xl mx-auto leading-relaxed">
+          Deploy conversational voice agents that resolve overdue accounts, adhere strictly to compliance rules, and log commitments straight into your ledger.
         </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-          <Link
-            href="/auth/sign-up"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold px-8 py-4 rounded-2xl shadow-xl shadow-white/10 transition-colors"
+
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <Button
+            size="lg"
+            variant="default"
+            onClick={onOpenDemoModal}
+            className="w-full sm:w-auto h-12 px-7 rounded-full font-bold text-xs tracking-tight shadow-sm cursor-pointer gap-2"
           >
-            <span>Start Free Trial</span>
-            <ArrowRight className="w-4 h-4 text-zinc-950" />
-          </Link>
+            <span>Book a Product Demo</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Button>
+
           <Link
             href="/dashboard"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-sm font-semibold px-8 py-4 rounded-2xl border border-zinc-800 transition-colors"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-100 text-xs font-semibold h-12 px-7 rounded-full border border-zinc-200 dark:border-zinc-800 transition-colors shadow-xs"
           >
-            <span>Open Dashboard</span>
-            <ChevronRight className="w-4 h-4" />
+            <span>Launch Operations Console</span>
+            <ArrowRight className="w-3.5 h-3.5 text-zinc-500" />
           </Link>
         </div>
       </div>

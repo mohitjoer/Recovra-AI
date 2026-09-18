@@ -88,8 +88,8 @@ export function AccountDetailPane({
               <MapPin className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500" />
               <span>Contact Details</span>
             </div>
-            <div className="col-span-7 text-zinc-900 dark:text-white font-medium text-right sm:text-left">
-              {selectedAccount.phone} &bull; Dallas, TX
+            <div className="col-span-7 text-zinc-900 dark:text-white font-medium text-right sm:text-left truncate">
+              {selectedAccount.phone} &bull; {selectedAccount.email || 'Direct Phone'}
             </div>
           </div>
 
@@ -119,7 +119,7 @@ export function AccountDetailPane({
               <span>Aging Level</span>
             </div>
             <div className="col-span-7 text-zinc-800 dark:text-zinc-200 text-right sm:text-left">
-              <span className="font-semibold text-amber-600 dark:text-amber-300">{selectedAccount.daysPastDue} Days</span> (Bucket 2)
+              <span className="font-semibold text-amber-600 dark:text-amber-300">{selectedAccount.daysPastDue} Days</span> ({selectedAccount.bucket.replace(/_/g, ' ')})
             </div>
           </div>
 
@@ -129,8 +129,10 @@ export function AccountDetailPane({
               <span>Commitment</span>
             </div>
             <div className="col-span-7 text-right sm:text-left font-medium">
-              {selectedAccount.status === 'PROMISE_TO_PAY' ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">$300.00 on Next Payday</span>
+              {selectedAccount.status === 'PROMISE_TO_PAY' && selectedAccount.promiseToPay ? (
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                  ${selectedAccount.promiseToPay.amount.toFixed(2)} on {selectedAccount.promiseToPay.date}
+                </span>
               ) : selectedAccount.paymentPlan ? (
                 <span className="text-zinc-800 dark:text-zinc-200">
                   ${selectedAccount.paymentPlan.monthlyAmount}/mo ({selectedAccount.paymentPlan.months} mos)
@@ -146,10 +148,17 @@ export function AccountDetailPane({
               <ShieldCheck className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500" />
               <span>Audit Score</span>
             </div>
-            <div className="col-span-7 text-right sm:text-left text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-              <span>100% Mini-Miranda Verified</span>
-            </div>
+            {recentCall ? (
+              <div className="col-span-7 text-right sm:text-left text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                <span className={`h-1.5 w-1.5 rounded-full ${recentCall.complianceScore >= 90 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span>{recentCall.complianceScore}% Compliant &bull; {recentCall.miniMirandaPassed ? 'Mini-Miranda Verified' : 'Standard'}</span>
+              </div>
+            ) : (
+              <div className="col-span-7 text-right sm:text-left text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>Audit Ready &bull; FDCPA Compliant</span>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

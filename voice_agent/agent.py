@@ -24,8 +24,9 @@ from livekit.agents import (
     function_tool,
     llm,
     room_io,
+    tts,
 )
-from livekit.plugins import groq, sarvam, silero
+from livekit.plugins import cartesia, deepgram, groq, openai, sarvam, silero
 from pydantic import AliasChoices, BaseModel, Field
 
 from prompts import COLLECTION_AGENT_SYSTEM_PROMPT, GREETING_TEMPLATE
@@ -159,6 +160,12 @@ class CallLogger:
 class CallContext(BaseModel):
     accountId: str = Field(min_length=1, max_length=100)
     debtorName: str = Field(min_length=1, max_length=200)
+    companyName: str = Field(
+        default="Recovra",
+        min_length=1,
+        max_length=200,
+        validation_alias=AliasChoices("companyName", "brandName"),
+    )
     originalCreditor: str = Field(min_length=1, max_length=200)
     currentBalance: float = Field(
         ge=0, allow_inf_nan=False,
@@ -178,6 +185,7 @@ class CollectionAssistant(Agent):
         super().__init__(instructions=COLLECTION_AGENT_SYSTEM_PROMPT.format(
             account_id=account.accountId,
             debtor_name=account.debtorName,
+            company_name=account.companyName,
             original_creditor=account.originalCreditor,
             outstanding_balance=f"{account.currentBalance:,.2f}",
             days_past_due=account.daysPastDue,
@@ -275,13 +283,16 @@ async def entrypoint(ctx: JobContext):
     try:
         account = CallContext.model_validate(json.loads(ctx.job.metadata or "{}"))
         groq_key = os.getenv("GROQ_API_KEY")
+        groq_backup_key = os.getenv("GROQ_API_KEY_BACKUP") or os.getenv("GROQ_BACKUP_API_KEY")
         sarvam_key = os.getenv("SARVAM_API_KEY") or os.getenv("SARVAM_API")
+        cartesia_key = os.getenv("CARTESIA_API_KEY")
+        deepgram_key = os.getenv("DEEPGRAM_API_KEY")
         openai_key = os.getenv("OPENAI_API_KEY")
 
-        if not groq_key and not openai_key:
+        if not groq_key and not groq_backup_key and not openai_key:
             raise ValueError("GROQ_API_KEY (or OPENAI_API_KEY) is required")
-        if not sarvam_key and not openai_key:
-            raise ValueError("SARVAM_API_KEY (or OPENAI_API_KEY) is required for voice STT/TTS")
+        if not deepgram_key and not sarvam_key and not openai_key and not cartesia_key:
+            raise ValueError("DEEPGRAM_API_KEY, SARVAM_API_KEY, CARTESIA_API_KEY, or OPENAI_API_KEY is required for voice STT/TTS")
 
         trunk_id = os.getenv("LIVEKIT_SIP_OUTBOUND_TRUNK_ID", "")
         if account.phone_number and not trunk_id:
@@ -307,30 +318,74 @@ async def entrypoint(ctx: JobContext):
     try:
         await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
 
-        # STT Engine: Sarvam AI (Indian English) or Deepgram / OpenAI
-        if sarvam_key:
-            stt_engine = sarvam.STT(api_key=sarvam_key, language="en-IN")
-        elif os.getenv("DEEPGRAM_API_KEY"):
-            from livekit.plugins import deepgram
+        # STT Engine: Default Deepgram (Nova-3 ultra-fast & accurate) -> Secondary Sarvam AI -> Fallback OpenAI
+        if deepgram_key:
             stt_engine = deepgram.STT()
+        elif sarvam_key:
+            sarvam_stt_model = os.getenv("SARVAM_STT_MODEL", "saaras:v3")
+            stt_engine = sarvam.STT(api_key=sarvam_key, language="en-IN", model=sarvam_stt_model)
         else:
-            from livekit.plugins import openai
             stt_engine = openai.STT()
 
-        # LLM Engine: Groq (ultra-fast LPU) or OpenAI
-        if groq_key:
-            groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
-            llm_engine = groq.LLM(api_key=groq_key, model=groq_model)
-        else:
-            from livekit.plugins import openai
-            llm_engine = openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+        # LLM Engine: Primary Groq LPU -> Backup Groq LPU -> Fallback OpenAI
+        groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+        llm_candidates = []
 
-        # TTS Engine: Sarvam AI (bulbul:v3 natural voice) or OpenAI
+        if groq_key:
+            llm_candidates.append(groq.LLM(api_key=groq_key, model=groq_model))
+        if groq_backup_key and groq_backup_key != groq_key:
+            llm_candidates.append(groq.LLM(api_key=groq_backup_key, model=groq_model))
+        if not llm_candidates and openai_key:
+            llm_candidates.append(openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini")))
+        if not llm_candidates:
+            llm_candidates.append(openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini")))
+
+        llm_engine = (
+            llm.FallbackAdapter(llm=llm_candidates)
+            if len(llm_candidates) > 1
+            else llm_candidates[0]
+        )
+
+        # TTS Engine: Primary Sarvam AI (low-cost bulbul:v3 with female voice) -> Backup Cartesia (Sonic-3 female) -> Fallback OpenAI
+        tts_candidates = []
+
         if sarvam_key:
-            tts_engine = sarvam.TTS(api_key=sarvam_key, target_language_code="en-IN")
-        else:
-            from livekit.plugins import openai
-            tts_engine = openai.TTS(voice="nova")
+            sarvam_tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
+            sarvam_speaker = os.getenv("SARVAM_TTS_SPEAKER", "kavya")
+            tts_candidates.append(
+                sarvam.TTS(
+                    api_key=sarvam_key,
+                    target_language_code="en-IN",
+                    model=sarvam_tts_model,
+                    speaker=sarvam_speaker,
+                )
+            )
+
+        if cartesia_key:
+            cartesia_model = os.getenv("CARTESIA_TTS_MODEL", os.getenv("CARTESIA_MODEL", "sonic-3"))
+            cartesia_voice = os.getenv(
+                "CARTESIA_TTS_VOICE",
+                os.getenv("CARTESIA_VOICE", "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"),
+            )
+            tts_candidates.append(
+                cartesia.TTS(
+                    api_key=cartesia_key,
+                    model=cartesia_model,
+                    voice=cartesia_voice,
+                )
+            )
+
+        if not tts_candidates and openai_key:
+            tts_candidates.append(openai.TTS(voice="nova"))
+
+        if not tts_candidates:
+            tts_candidates.append(openai.TTS(voice="nova"))
+
+        tts_engine = (
+            tts.FallbackAdapter(tts=tts_candidates)
+            if len(tts_candidates) > 1
+            else tts_candidates[0]
+        )
 
         session = AgentSession(
             vad=silero.VAD.load(),
@@ -340,54 +395,58 @@ async def entrypoint(ctx: JobContext):
         )
 
         # --- Transcript capture: listen for conversation items ---
-        @session.on("conversation_item_added")
-        def on_conversation_item(ev):
-            try:
-                item = getattr(ev, "item", ev)
-                call_log.add_chat_message(item)
-            except Exception as err:
-                logger.debug("Error processing conversation item: %s", err)
+        if hasattr(session, "on"):
+            @session.on("conversation_item_added")
+            def on_conversation_item(ev):
+                try:
+                    item = getattr(ev, "item", ev)
+                    call_log.add_chat_message(item)
+                except Exception as err:
+                    logger.debug("Error processing conversation item: %s", err)
 
-        @session.on("function_tools_executed")
-        def on_tools_executed(ev):
-            try:
-                calls = getattr(ev, "function_calls", ev)
-                if isinstance(calls, (list, tuple)):
-                    for tool in calls:
-                        name = getattr(tool, "name", None) or getattr(tool, "function_name", "")
-                        if name:
-                            call_log.record_tool(name)
-                            # Capture promise-to-pay amounts from tool args
-                            if name == "record_promise_to_pay":
-                                args = getattr(tool, "arguments", None) or getattr(tool, "raw_arguments", "{}")
-                                if isinstance(args, str):
-                                    try:
-                                        args = json.loads(args)
-                                    except (json.JSONDecodeError, TypeError):
-                                        args = {}
-                                if isinstance(args, dict):
-                                    call_log.amount_promised = args.get("amount")
-                                    call_log.promised_date = args.get("payment_date")
-            except Exception as err:
-                logger.debug("Error processing tools executed: %s", err)
+            @session.on("function_tools_executed")
+            def on_tools_executed(ev):
+                try:
+                    calls = getattr(ev, "function_calls", ev)
+                    if isinstance(calls, (list, tuple)):
+                        for tool in calls:
+                            name = getattr(tool, "name", None) or getattr(tool, "function_name", "")
+                            if name:
+                                call_log.record_tool(name)
+                                # Capture promise-to-pay amounts from tool args
+                                if name == "record_promise_to_pay":
+                                    args = getattr(tool, "arguments", None) or getattr(tool, "raw_arguments", "{}")
+                                    if isinstance(args, str):
+                                        try:
+                                            args = json.loads(args)
+                                        except (json.JSONDecodeError, TypeError):
+                                            args = {}
+                                    if isinstance(args, dict):
+                                        call_log.amount_promised = args.get("amount")
+                                        call_log.promised_date = args.get("payment_date")
+                except Exception as err:
+                    logger.debug("Error processing tools executed: %s", err)
 
         if account.phone_number:
-            # Use LiveKitAPI with project credentials to ensure SIP outbound dialing permissions
-            livekit_api = api.LiveKitAPI(
-                os.getenv("LIVEKIT_URL"),
-                os.getenv("LIVEKIT_API_KEY"),
-                os.getenv("LIVEKIT_API_SECRET"),
-            )
             caller_number = os.getenv("LIVEKIT_SIP_CALLER_NUMBER", "+19897474190")
             logger.info("Placing SIP call: trunk_id=%s, caller_number=%s, destination=%s", trunk_id, caller_number, account.phone_number)
+            sip_client = ctx.api.sip if hasattr(ctx, "api") and ctx.api and hasattr(ctx.api, "sip") else None
+            client_to_close = None
+            if sip_client is None:
+                client_to_close = api.LiveKitAPI(
+                    os.getenv("LIVEKIT_URL"),
+                    os.getenv("LIVEKIT_API_KEY"),
+                    os.getenv("LIVEKIT_API_SECRET"),
+                )
+                sip_client = client_to_close.sip
             try:
-                await livekit_api.sip.create_sip_participant(
+                await sip_client.create_sip_participant(
                     api.CreateSIPParticipantRequest(
                         room_name=ctx.room.name,
                         sip_trunk_id=trunk_id,
                         sip_call_to=account.phone_number,
                         sip_number=caller_number,
-                        hide_phone_number=False,
+                        hide_phone_number=True,
                         participant_identity=account.participantIdentity,
                         participant_name="Borrower",
                         wait_until_answered=True,
@@ -398,7 +457,8 @@ async def entrypoint(ctx: JobContext):
                     timeout=60,
                 )
             finally:
-                await livekit_api.aclose()
+                if client_to_close is not None:
+                    await client_to_close.aclose()
 
         await asyncio.wait_for(
             ctx.wait_for_participant(identity=account.participantIdentity), timeout=30,
@@ -415,7 +475,15 @@ async def entrypoint(ctx: JobContext):
             ),
             record=False,
         )
-        await session.say(GREETING_TEMPLATE.format(debtor_name=account.debtorName))
+        greeting_text = (
+            GREETING_TEMPLATE.format(
+                debtor_name=account.debtorName,
+                company_name=account.companyName,
+            )
+            if "{company_name}" in GREETING_TEMPLATE
+            else GREETING_TEMPLATE.format(debtor_name=account.debtorName)
+        )
+        await session.say(greeting_text)
         await asyncio.wait_for(finished.wait(), timeout=900)
     except api.TwirpError as error:
         call_log.call_status = "FAILED"

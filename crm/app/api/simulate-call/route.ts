@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { getTenantFromRequest } from '@/lib/tenant';
 
 interface SimulateRequest {
   accountId: string;
@@ -11,7 +13,21 @@ interface SimulateRequest {
 
 export async function POST(req: NextRequest) {
   try {
+    const tenant = await getTenantFromRequest(req);
     const { accountId, debtorName, creditor, balance, userMessage, history }: SimulateRequest = await req.json();
+
+    let resolvedDebtorName = debtorName;
+    let resolvedCreditor = creditor;
+    let resolvedBalance = balance ?? 0;
+
+    if (accountId && (!resolvedDebtorName || !resolvedCreditor)) {
+      const acc = await db.getAccountById(accountId, tenant?.userId);
+      if (acc) {
+        resolvedDebtorName = resolvedDebtorName || acc.name;
+        resolvedCreditor = resolvedCreditor || acc.originalCreditor;
+        resolvedBalance = resolvedBalance || acc.currentBalance;
+      }
+    }
 
     const lower = (userMessage || '').toLowerCase();
     let agentResponse = '';
@@ -19,9 +35,12 @@ export async function POST(req: NextRequest) {
     let actionData: any = null;
     let sentiment: 'positive' | 'neutral' | 'defensive' | 'anxious' | 'angry' = 'neutral';
 
+    const settings = await db.getQueueSettings(tenant?.userId);
+    const companyName = settings.companyName || settings.brandName || 'Recovra';
+
     // Conversational state heuristics adhering to collection rules & mini-miranda
     if (!history || history.length === 0) {
-      agentResponse = `Hello ${debtorName}, this is Alex with Recovra calling on a recorded line regarding your ${creditor} account. How are you doing today?`;
+      agentResponse = `Hello ${resolvedDebtorName || 'there'}, this is Alex calling from ${companyName} regarding your ${resolvedCreditor || 'account'}. How are you doing today?`;
     } else if (lower.includes('why') || lower.includes('who is this') || lower.includes('what is this regarding')) {
       agentResponse = `Please note this is an attempt to collect a debt and any information obtained will be used for that purpose. We are calling regarding your past-due balance of $${balance.toLocaleString()} with ${creditor}. We're reaching out to help find a manageable solution to bring this current.`;
       sentiment = 'neutral';

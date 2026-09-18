@@ -32,7 +32,7 @@ export function AINegotiationCard({ account }: AINegotiationCardProps) {
           </span>
         </div>
         <Badge variant="outline" className="text-[10px] border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 font-mono">
-          98.4% Confidence
+          {account.riskScore ? `${account.riskScore}% Risk Index` : 'FDCPA Verified'}
         </Badge>
       </div>
 
@@ -46,8 +46,8 @@ export function AINegotiationCard({ account }: AINegotiationCardProps) {
         </div>
         <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
           {isHighDpd
-            ? `AI model predicts an 84% close rate by offering a ${recommendedDiscount}% lump-sum settlement discount before 90-day aging.`
-            : 'AI suggests initiating with soft balance verification and offering bi-weekly autopay installments.'}
+            ? `AI engine recommends offering up to ${recommendedDiscount}% lump-sum settlement discount to resolve balance before 90-day aging.`
+            : 'AI suggests initiating contact during TCPA-compliant hours and offering bi-weekly autopay installments.'}
         </p>
       </div>
 
@@ -56,8 +56,8 @@ export function AINegotiationCard({ account }: AINegotiationCardProps) {
         <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 transition-colors">
           <Clock className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
           <div>
-            <span className="text-[9px] text-zinc-500 block uppercase font-medium">Optimal Window</span>
-            <span className="text-zinc-900 dark:text-zinc-200 font-semibold">4:00 PM – 6:30 PM</span>
+            <span className="text-[9px] text-zinc-500 block uppercase font-medium">TCPA Window</span>
+            <span className="text-zinc-900 dark:text-zinc-200 font-semibold">8:00 AM – 9:00 PM</span>
           </div>
         </div>
 

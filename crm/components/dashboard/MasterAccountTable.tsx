@@ -10,8 +10,8 @@ import { Badge } from '@/components/ui/badge';
 
 interface MasterAccountTableProps {
   accounts: Account[];
-  selectedAccountId: string | null;
-  onSelectAccount: (id: string) => void;
+  selectedAccountId?: string | null;
+  onSelectAccount?: (id: string) => void;
   renderStatusBadge: (status: string, daysPastDue: number) => React.ReactNode;
 }
 
@@ -43,7 +43,7 @@ export function MasterAccountTable({
   renderStatusBadge,
 }: MasterAccountTableProps) {
   return (
-    <Card className="min-w-0 xl:col-span-7 overflow-hidden">
+    <Card className="w-full min-w-0 overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
@@ -87,7 +87,7 @@ export function MasterAccountTable({
                 return (
                   <TableRow
                     key={account.id}
-                    onClick={() => onSelectAccount(account.id)}
+                    onClick={() => onSelectAccount?.(account.id)}
                     className={`cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-zinc-100/90 border-l-2 border-l-zinc-900 dark:bg-[#15151a] dark:border-l-white'

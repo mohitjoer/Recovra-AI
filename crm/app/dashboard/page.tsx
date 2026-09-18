@@ -2,33 +2,26 @@
 
 import React, { useState } from 'react';
 import useSWR from 'swr';
-import { Account, CallRecord } from '@/lib/types';
+import { Account, DashboardStats } from '@/lib/types';
 import { fetcher } from '@/lib/fetcher';
 import { Badge } from '@/components/ui/badge';
 import { DashboardTabBar } from '@/components/dashboard/DashboardTabBar';
 import { MasterAccountTable } from '@/components/dashboard/MasterAccountTable';
-import { AccountDetailPane } from '@/components/dashboard/AccountDetailPane';
 import { DailyInteractionsChart } from '@/components/dashboard/DailyInteractionsChart';
 import { ChannelInteractionsChart } from '@/components/dashboard/ChannelInteractionsChart';
 import { OutreachOutcomeRingChart } from '@/components/dashboard/OutreachOutcomeRingChart';
-import { DialerCallStatus } from '@/components/dialer/DialerCallStatus';
-import { useVoiceSession } from '@/lib/useVoiceSession';
 
 const EMPTY_ACCOUNTS: Account[] = [];
-const EMPTY_CALLS: CallRecord[] = [];
 
 export default function DashboardPage() {
   const { data: accountsData } = useSWR<{ accounts: Account[] }>('/api/accounts', fetcher, {
     revalidateOnFocus: false,
   });
-  const { data: callsData } = useSWR<{ calls: CallRecord[] }>('/api/calls', fetcher, {
+  const { data: statsData } = useSWR<{ stats: DashboardStats }>('/api/dashboard/stats', fetcher, {
     revalidateOnFocus: false,
   });
 
   const accounts = accountsData?.accounts ?? EMPTY_ACCOUNTS;
-  const calls = callsData?.calls ?? EMPTY_CALLS;
-
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'all' | 'overdue' | 'ptp' | 'settled'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -54,12 +47,6 @@ export default function DashboardPage() {
     return true;
   });
 
-  const activeId = selectedAccountId || accounts[0]?.id || null;
-  const selectedAccount = accounts.find((a) => a.id === activeId) || null;
-  const recentCall = selectedAccount ? calls.find((c) => c.accountId === selectedAccount.id) || null : null;
-
-  const voiceSession = useVoiceSession(selectedAccount);
-
   const totalCount = accounts.length;
   const overdueCount = accounts.filter((a) => a.daysPastDue >= 30 && a.status !== 'SETTLED').length;
   const ptpCount = accounts.filter((a) => a.status === 'PROMISE_TO_PAY').length;
@@ -83,13 +70,16 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-4 max-w-full">
-      {/* Daily Interactions Made 90-Day Trend */}
-      <DailyInteractionsChart />
+      {/* Daily Interactions Made Trend */}
+      <DailyInteractionsChart
+        dailyTrend={statsData?.stats?.dailyTrend}
+        summary={statsData?.stats?.trendSummary}
+      />
 
       {/* Autonomous Interactions Breakdown & Outcome Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        <ChannelInteractionsChart />
-        <OutreachOutcomeRingChart />
+        <ChannelInteractionsChart breakdown={statsData?.stats?.channelBreakdown} />
+        <OutreachOutcomeRingChart outcome={statsData?.stats?.outreachOutcome} />
       </div>
 
       {/* Top Filter & Tab Bar */}
@@ -108,27 +98,11 @@ export default function DashboardPage() {
         setShowFilterDropdown={setShowFilterDropdown}
       />
 
-      {/* Main Split Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-12">
-          <DialerCallStatus selectedAccount={selectedAccount} session={voiceSession} />
-        </div>
-
-        <MasterAccountTable
-          accounts={filteredAccounts}
-          selectedAccountId={activeId}
-          onSelectAccount={(id) => {
-            if (!voiceSession.callActive) setSelectedAccountId(id);
-          }}
-          renderStatusBadge={renderStatusBadge}
-        />
-
-        <AccountDetailPane
-          selectedAccount={selectedAccount}
-          recentCall={recentCall}
-          renderStatusBadge={renderStatusBadge}
-        />
-      </div>
+      {/* Master Accounts Ledger Table */}
+      <MasterAccountTable
+        accounts={filteredAccounts}
+        renderStatusBadge={renderStatusBadge}
+      />
     </div>
   );
 }

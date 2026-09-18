@@ -775,6 +775,18 @@ wheels = [
 ]
 
 [[package]]
+name = "livekit-plugins-cartesia"
+version = "1.8.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit-agents" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/e1/354f352589b04c81f129909b4d3434df736689f5b8140c6d5861124a4828/livekit_plugins_cartesia-1.8.2.tar.gz", hash = "sha256:df7e5cea0f920c884ff17d238ba026b1c393828813b49a689a7a4a5343467996", size = 19654, upload-time = "2026-09-15T18:16:47.902Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/fd/deb7797f14d1c0a329dfe144a479972a247c0efa137a96278a7066834a7a/livekit_plugins_cartesia-1.8.2-py3-none-any.whl", hash = "sha256:7e7d11dcad89606ffba58cb12f428643bcaef4491ea095a6a3ba5589795f2723", size = 27216, upload-time = "2026-09-15T18:16:46.644Z" },
+]
+
+[[package]]
 name = "livekit-plugins-deepgram"
 version = "1.8.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1587,6 +1599,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "livekit-agents", extra = ["deepgram", "openai", "silero"] },
+    { name = "livekit-plugins-cartesia" },
     { name = "livekit-plugins-groq" },
     { name = "livekit-plugins-sarvam" },
     { name = "pydantic" },
@@ -1597,6 +1610,7 @@ dependencies = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.10,<4" },
     { name = "livekit-agents", extras = ["openai", "silero", "deepgram"], specifier = "==1.8.2" },
+    { name = "livekit-plugins-cartesia", specifier = "==1.8.2" },
     { name = "livekit-plugins-groq", specifier = "==1.8.2" },
     { name = "livekit-plugins-sarvam", specifier = "==1.8.2" },
     { name = "pydantic", specifier = ">=2.0,<3" },
