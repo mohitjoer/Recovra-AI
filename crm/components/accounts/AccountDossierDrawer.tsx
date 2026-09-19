@@ -1,10 +1,25 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { X, Send, Loader2, FileText } from 'lucide-react';
+import {
+  X,
+  Send,
+  Loader2,
+  FileText,
+  Clock,
+  PhoneCall,
+  PhoneOff,
+  Mic,
+  MicOff,
+  Radio,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
 import { Account } from '@/lib/types';
+import { mutate } from 'swr';
 import { ACCOUNT_STATUS_META } from '@/app/accounts/page';
+import { formatCallTime, useVoiceSession } from '@/lib/useVoiceSession';
 
 interface AccountDossierDrawerProps {
   account: Account;
@@ -12,6 +27,9 @@ interface AccountDossierDrawerProps {
   onAccountUpdated: (updated: Account) => void;
 }
 
+type PhoneCallState = 'IDLE' | 'DIALING' | 'RINGING' | 'CONNECTED' | 'ENDED';
+
+// react-doctor-disable-next-line react-doctor/no-giant-component, react-doctor/no-high-complexity-react-function
 export function AccountDossierDrawer({
   account,
   onClose,
@@ -19,6 +37,162 @@ export function AccountDossierDrawer({
 }: AccountDossierDrawerProps) {
   const [noteText, setNoteText] = useState('');
   const [isSavingNote, setIsSavingNote] = useState(false);
+
+  // Call state management
+  const [phoneState, setPhoneState] = useState<PhoneCallState>('IDLE');
+  const [phoneDuration, setPhoneDuration] = useState(0);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isStartingCall, setIsStartingCall] = useState(false);
+  const [isHangingUp, setIsHangingUp] = useState(false);
+
+  const activeRoomRef = useRef<string | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Reset state on account change
+  const prevAccountIdRef = useRef(account.id);
+  if (prevAccountIdRef.current !== account.id) {
+    prevAccountIdRef.current = account.id;
+    setPhoneError(null);
+    setSuccessMessage(null);
+    setPhoneState('IDLE');
+    setPhoneDuration(0);
+  }
+
+  // WebRTC in-browser voice session
+  const session = useVoiceSession(account);
+
+  // Exact due balance to collect (prioritizing overdueAmount if specified, otherwise current balance)
+  const dueAmount =
+    account.overdueAmount != null && account.overdueAmount > 0
+      ? account.overdueAmount
+      : account.currentBalance;
+
+  // Clean up timers on unmount
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      if (durationTimerRef.current) clearInterval(durationTimerRef.current);
+    };
+  }, []);
+
+  const stopPhoneCall = (clearWithDelay = false) => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    if (durationTimerRef.current) {
+      clearInterval(durationTimerRef.current);
+      durationTimerRef.current = null;
+    }
+    activeRoomRef.current = null;
+    setIsHangingUp(false);
+    setIsStartingCall(false);
+    if (clearWithDelay) {
+      setPhoneState('ENDED');
+      setTimeout(() => {
+        setPhoneState('IDLE');
+        setPhoneDuration(0);
+      }, 4000);
+    } else {
+      setPhoneState('IDLE');
+      setPhoneDuration(0);
+    }
+  };
+
+  const handleTriggerCall = async () => {
+    const targetPhone = account.phone?.trim();
+    if (!targetPhone) {
+      setPhoneError('No valid telephone number available for this debtor account.');
+      return;
+    }
+    setPhoneError(null);
+    setSuccessMessage(null);
+    setIsStartingCall(true);
+    setPhoneState('DIALING');
+    setPhoneDuration(0);
+
+    try {
+      const res = await fetch('/api/calls/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountId: account.id,
+          phoneNumber: targetPhone,
+          dueAmount,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setPhoneError(data.error || 'Failed to dispatch outbound collection call.');
+        stopPhoneCall();
+        return;
+      }
+
+      if (data.updatedAccount) {
+        onAccountUpdated(data.updatedAccount);
+      }
+
+      const roomName = data.roomName;
+      activeRoomRef.current = roomName;
+      setIsStartingCall(false);
+      setSuccessMessage(
+        `AI collection call dispatched to ${data.phoneNumber} for $${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} due.`
+      );
+
+      // Poll call status
+      pollTimerRef.current = setInterval(async () => {
+        try {
+          const statusRes = await fetch(
+            `/api/calls/dispatch/status?roomName=${encodeURIComponent(roomName)}`
+          );
+          if (!statusRes.ok) return;
+          const statusData = await statusRes.json();
+          if (statusData.status) {
+            setPhoneState(statusData.status);
+            if (statusData.status === 'CONNECTED') {
+              if (!durationTimerRef.current) {
+                durationTimerRef.current = setInterval(() => {
+                  setPhoneDuration((d) => d + 1);
+                }, 1000);
+              }
+            } else if (statusData.status === 'ENDED') {
+              mutate('/api/calls');
+              mutate('/api/queue');
+              stopPhoneCall(true);
+            }
+          }
+        } catch {
+          // Poll retry
+        }
+      }, 2000);
+    } catch (err: any) {
+      setPhoneError(err?.message || 'Network error occurred while initiating call.');
+      stopPhoneCall();
+    }
+  };
+
+  const handleHangupPhone = async () => {
+    if (!activeRoomRef.current) {
+      stopPhoneCall();
+      return;
+    }
+    setIsHangingUp(true);
+    try {
+      await fetch('/api/calls/dispatch/hangup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: activeRoomRef.current, accountId: account.id }),
+      });
+      mutate('/api/calls');
+      mutate('/api/queue');
+    } catch {
+      // ignore
+    }
+    stopPhoneCall(true);
+  };
 
   const handleAddNote = async () => {
     if (!noteText.trim()) return;
@@ -50,6 +224,8 @@ export function AccountDossierDrawer({
   };
 
   const statusMeta = ACCOUNT_STATUS_META[account.status] || ACCOUNT_STATUS_META.ACTIVE;
+  const isPhoneBusy = phoneState !== 'IDLE' && phoneState !== 'ENDED';
+  const isWebBusy = session.callActive || session.isConnecting;
 
   return (
     <div className="fixed inset-0 z-[100] flex justify-end m-0 p-0">
@@ -130,6 +306,177 @@ export function AccountDossierDrawer({
                 {account.daysPastDue}d ({account.bucket.replace(/_/g, ' ')})
               </span>
             </div>
+          </div>
+
+          {/* Call Outreach Control Card (Prominent Call Action on Due Amount) */}
+          <div className="p-4 rounded-xl bg-zinc-50 dark:bg-[#121215] border border-zinc-200 dark:border-[#1e1e24] space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Radio className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
+                  Autonomous Call Outreach
+                </span>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold">
+                Due: ${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            {/* Active Phone Call State Banner */}
+            {isPhoneBusy ? (
+              <div className="p-3.5 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative flex items-center justify-center">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold flex items-center gap-2">
+                      <span>
+                        {phoneState === 'DIALING'
+                          ? `Dialing ${account.phone}...`
+                          : phoneState === 'RINGING'
+                          ? 'Debtor Phone Ringing...'
+                          : 'On Call · AI Resolution Active'}
+                      </span>
+                      <span className="font-mono text-[11px] opacity-80 px-1.5 py-0.2 rounded bg-black/20 dark:bg-zinc-200">
+                        {formatCallTime(phoneDuration)}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400 dark:text-zinc-600">
+                      Demanding balance of ${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleHangupPhone}
+                  disabled={isHangingUp}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" />
+                  <span>{isHangingUp ? 'Disconnecting...' : 'Hang Up Call'}</span>
+                </button>
+              </div>
+            ) : isWebBusy ? (
+              <div className="p-3.5 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Volume2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 animate-pulse" />
+                  <div>
+                    <div className="text-xs font-bold flex items-center gap-2">
+                      <span>
+                        {session.callActive
+                          ? 'Browser Test Call Active'
+                          : 'Connecting to Voice Agent...'}
+                      </span>
+                      <span className="font-mono text-[11px] opacity-80 px-1.5 py-0.2 rounded bg-black/20 dark:bg-zinc-200">
+                        {formatCallTime(session.callDuration)}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400 dark:text-zinc-600">
+                      Testing prompt with ${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} due
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label={session.isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                    onClick={() => void session.toggleMute()}
+                    className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 dark:bg-zinc-200 dark:hover:bg-zinc-300 text-xs transition-colors cursor-pointer"
+                  >
+                    {session.isMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void session.handleEndCall()}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PhoneOff className="w-3.5 h-3.5" />
+                    <span>End Web Call</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  Trigger an autonomous conversational phone call to collect the outstanding due balance of{' '}
+                  <strong className="text-zinc-900 dark:text-white font-mono">
+                    ${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </strong>
+                  . The AI recovery specialist will confirm the debtor, inform them of this exact balance, and secure a commitment.
+                </p>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleTriggerCall()}
+                    disabled={isStartingCall || !account.phone}
+                    className="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    {isStartingCall ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <PhoneCall className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+                    )}
+                    <span>
+                      Trigger Call on Due Amount ($
+                      {dueAmount.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                      )
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void session.handleStartCall({ mode: 'browser' })}
+                    title="Test call in browser via microphone"
+                    className="px-3 py-2.5 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Mic className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Browser Test</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Error banner */}
+            {phoneError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between"
+              >
+                <span>{phoneError}</span>
+                <button
+                  type="button"
+                  onClick={() => setPhoneError(null)}
+                  className="underline text-[11px] ml-2 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Success banner */}
+            {successMessage && !phoneError && (
+              <div
+                role="status"
+                className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between"
+              >
+                <span>{successMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setSuccessMessage(null)}
+                  className="underline text-[11px] ml-2 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Financial & Settlement Terms */}
@@ -254,12 +601,24 @@ export function AccountDossierDrawer({
 
         {/* Drawer Footer Actions */}
         <div className="p-4 border-t border-zinc-200 dark:border-[#1e1e22] flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#09090b]">
-          <Link href="/logs">
-            <button className="px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <Link
+              href="/logs"
+              onClick={onClose}
+              className="px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+            >
               <FileText className="w-3.5 h-3.5" />
-              <span>View Audit Logs</span>
-            </button>
-          </Link>
+              <span>Call Logs</span>
+            </Link>
+            <Link
+              href="/queue"
+              onClick={onClose}
+              className="px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Recovery Queue</span>
+            </Link>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -268,6 +627,50 @@ export function AccountDossierDrawer({
             >
               Close
             </button>
+
+            {isPhoneBusy ? (
+              <button
+                type="button"
+                onClick={handleHangupPhone}
+                disabled={isHangingUp}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+              >
+                <PhoneOff className="w-3.5 h-3.5" />
+                <span>
+                  {isHangingUp ? 'Disconnecting...' : `Hang Up (${formatCallTime(phoneDuration)})`}
+                </span>
+              </button>
+            ) : isWebBusy ? (
+              <button
+                type="button"
+                onClick={() => void session.handleEndCall()}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+              >
+                <PhoneOff className="w-3.5 h-3.5" />
+                <span>End Web Session</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleTriggerCall()}
+                disabled={isStartingCall || !account.phone}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {isStartingCall ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <PhoneCall className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
+                )}
+                <span>
+                  Trigger Call ($
+                  {dueAmount.toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  Due)
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>

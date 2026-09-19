@@ -78,12 +78,19 @@ export async function POST(req: NextRequest) {
     const settings = await db.getQueueSettings();
     const companyName = settings.companyName || settings.brandName || 'Recovra';
 
+    const dueAmount =
+      typeof body.dueAmount === 'number' && body.dueAmount >= 0
+        ? body.dueAmount
+        : account.overdueAmount != null && account.overdueAmount > 0
+        ? account.overdueAmount
+        : account.currentBalance;
+
     const metadataPayload: Record<string, unknown> = {
       accountId: account.id,
       debtorName: account.name,
       companyName,
       originalCreditor: account.originalCreditor,
-      currentBalance: account.currentBalance,
+      currentBalance: dueAmount,
       daysPastDue: account.daysPastDue,
       maxDiscountPercent: account.maxDiscountPercent,
       participantIdentity: mode === 'phone' ? borrowerIdentity : participantName,

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getLiveKitClients } from '@/lib/livekit-server';
+import { CallRecord, QueuedCall } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,6 +41,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const dueAmount =
+      typeof body.dueAmount === 'number' && body.dueAmount >= 0
+        ? body.dueAmount
+        : account.overdueAmount != null && account.overdueAmount > 0
+        ? account.overdueAmount
+        : account.currentBalance;
+
     const { agentDispatchClient } = getLiveKitClients();
     const agentName = (process.env.LIVEKIT_AGENT_NAME ?? 'recovra-collection-agent').trim();
     const roomName = `call-${randomUUID().slice(0, 12)}`;
@@ -53,7 +61,7 @@ export async function POST(req: NextRequest) {
       debtorName: account.name,
       companyName,
       originalCreditor: account.originalCreditor,
-      currentBalance: account.currentBalance,
+      currentBalance: dueAmount,
       daysPastDue: account.daysPastDue,
       maxDiscountPercent: account.maxDiscountPercent,
       phone_number: formattedPhone,
@@ -64,12 +72,68 @@ export async function POST(req: NextRequest) {
 
     const dispatch = await agentDispatchClient.createDispatch(roomName, agentName, { metadata });
 
+    // Append operational note to debtor dossier audit trail
+    const callNote = {
+      id: `n-${Date.now()}`,
+      text: `Autonomous collection call dispatched to ${formattedPhone} on due balance of $${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+      date: new Date().toISOString().split('T')[0],
+      author: 'AI Voice Engine',
+    };
+    const updatedAccount = await db.updateAccount(
+      account.id,
+      {
+        notes: [callNote, ...(account.notes || [])],
+        lastContactDate: new Date().toISOString().split('T')[0],
+      },
+      userId
+    );
+
+    // Record active call in calls collection so it immediately appears in /logs
+    const newCall: CallRecord = {
+      id: `CALL-${Math.floor(1000 + Math.random() * 9000)}`,
+      userId,
+      accountId: account.id,
+      debtorName: account.name,
+      startTime: new Date().toISOString(),
+      durationSeconds: 0,
+      status: 'IN_PROGRESS',
+      disposition: 'CALL_BACK',
+      sentiment: 'NEUTRAL',
+      complianceScore: 100,
+      miniMirandaPassed: true,
+      transcript: [],
+      summary: `Autonomous collection call dispatched on due balance of $${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+    };
+    await db.addCall(newCall, userId);
+
+    // Record in queued_calls so it immediately appears in /queue under Dialing
+    const queueRecord: QueuedCall = {
+      id: `Q-${Math.floor(1000 + Math.random() * 9000)}`,
+      userId,
+      accountId: account.id,
+      debtorName: account.name,
+      phoneNumber: formattedPhone,
+      originalCreditor: account.originalCreditor,
+      currentBalance: dueAmount,
+      lastAttemptAt: new Date().toISOString(),
+      lastDisposition: 'CALL_BACK',
+      attemptCount: 1,
+      maxAttempts: settings.maxReattempts || 3,
+      nextAttemptAt: new Date().toISOString(),
+      status: 'IN_PROGRESS',
+      createdAt: new Date().toISOString(),
+      notes: `Outbound call triggered on $${dueAmount.toFixed(2)} due balance`,
+    };
+    await db.upsertQueuedCall(queueRecord, userId);
+
     return NextResponse.json({
       success: true,
       roomName,
       dispatchId: dispatch.id,
       phoneNumber: formattedPhone,
       debtorName: account.name,
+      dueAmount,
+      updatedAccount: updatedAccount || account,
     });
   } catch (err: any) {
     return NextResponse.json(

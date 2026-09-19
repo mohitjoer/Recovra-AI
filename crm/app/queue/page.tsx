@@ -463,21 +463,19 @@ export default function QueuedCallsPage() {
 
                       <td className="py-3 text-right pr-5">
                         <div className="flex items-center justify-end gap-2">
-                          {(call.status === 'DUE' || call.status === 'QUEUED') && (
-                            <button
-                              type="button"
-                              disabled={isActing}
-                              onClick={(e) => handleReattemptNow(call, e)}
-                              className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 hover:opacity-90 transition-opacity flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                            >
-                              {isActing ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <PhoneCall className="w-3 h-3" />
-                              )}
-                              <span>Reattempt</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={isActing}
+                            onClick={(e) => handleReattemptNow(call, e)}
+                            className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 hover:opacity-90 transition-opacity flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {isActing ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <PhoneCall className="w-3 h-3" />
+                            )}
+                            <span>Reattempt</span>
+                          </button>
                           <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-200 transition-colors" />
                         </div>
                       </td>
@@ -492,9 +490,9 @@ export default function QueuedCallsPage() {
 
       {/* Side Panel Drawer for Queued Call Inspection */}
       {mounted &&
+        selectedCall &&
         createPortal(
-          selectedCall ? (
-            <div className="fixed inset-0 z-[100] flex justify-end m-0 p-0">
+          <div className="fixed inset-0 z-[100] flex justify-end m-0 p-0">
               <button
                 type="button"
                 onClick={() => setSelectedCall(null)}
@@ -636,10 +634,9 @@ export default function QueuedCallsPage() {
                       <span>Reattempt Now</span>
                     </button>
                   )}
-                </div>
               </div>
             </div>
-          ) : null,
+          </div>,
           document.body
         )}
     </div>
