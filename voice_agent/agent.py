@@ -19,12 +19,19 @@ from livekit.agents import (
     AgentSession,
     AutoSubscribe,
     JobContext,
+    JobProcess,
     RunContext,
     cli,
     function_tool,
     llm,
     room_io,
+    stt,
     tts,
+)
+from livekit.agents.voice.agent_session import (
+    EndpointingOptions,
+    PreemptiveGenerationOptions,
+    TurnHandlingOptions,
 )
 from livekit.plugins import cartesia, deepgram, groq, openai, sarvam, silero
 from pydantic import AliasChoices, BaseModel, Field
@@ -119,8 +126,12 @@ class CallLogger:
 
     async def flush(self) -> None:
         """POST the full call record to the CRM API."""
+        if getattr(self.account, "accountId", "") == "ACC-CONSOLE-001":
+            logger.info("LiveKit Console test session complete; skipping CRM database log.")
+            return
         duration = int(time.time() - self.start_time.timestamp())
         disposition = self._determine_disposition()
+
         payload = {
             "accountId": self.account.accountId,
             "debtorName": self.account.debtorName,
@@ -178,6 +189,7 @@ class CallContext(BaseModel):
     )
     phone_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
     participantIdentity: str = Field(default="borrower", min_length=1, max_length=100)
+
     customPrompt: str | None = None
     greetingTemplate: str | None = None
 
@@ -287,13 +299,51 @@ class CollectionAssistant(Agent):
         await self.ctx.delete_room()
 
 
-server = AgentServer(num_idle_processes=1)
+_GLOBAL_VAD = None
+
+
+def _get_vad():
+    global _GLOBAL_VAD
+    if _GLOBAL_VAD is None:
+        _GLOBAL_VAD = silero.VAD.load()
+    return _GLOBAL_VAD
+
+
+def prewarm_process(proc: JobProcess):
+    try:
+        proc.userdata["vad"] = silero.VAD.load()
+    except Exception as e:
+        logger.warning("Could not prewarm VAD in idle process: %s", e)
+
+
+server = AgentServer(num_idle_processes=1, setup_fnc=prewarm_process)
 
 
 @server.rtc_session(agent_name=os.getenv("LIVEKIT_AGENT_NAME", "recovra-collection-agent"))
 async def entrypoint(ctx: JobContext):
     try:
-        account = CallContext.model_validate(json.loads(ctx.job.metadata or "{}"))
+        room_name = getattr(ctx.room, "name", "") or ""
+        raw_meta = ctx.job.metadata or "{}"
+        try:
+            meta_dict = json.loads(raw_meta) if isinstance(raw_meta, str) else (raw_meta or {})
+        except Exception:
+            meta_dict = {}
+
+        # If connected via LiveKit Cloud Console / playground without metadata, supply demo borrower context
+        if (room_name.startswith("console-") or "console" in room_name) and not meta_dict:
+            meta_dict = {
+                "accountId": "ACC-CONSOLE-001",
+                "debtorName": "Alex Mercer",
+                "companyName": "Recovra",
+                "originalCreditor": "First National Bank",
+                "currentBalance": 1450.00,
+                "daysPastDue": 45,
+                "maxDiscountPercent": 25.0,
+                "participantIdentity": "borrower",
+            }
+
+
+        account = CallContext.model_validate(meta_dict)
         groq_key = os.getenv("GROQ_API_KEY")
         groq_backup_key = os.getenv("GROQ_API_KEY_BACKUP") or os.getenv("GROQ_BACKUP_API_KEY")
         sarvam_key = os.getenv("SARVAM_API_KEY") or os.getenv("SARVAM_API")
@@ -314,6 +364,7 @@ async def entrypoint(ctx: JobContext):
         ctx.shutdown(reason="Invalid call configuration")
         return
 
+
     session = None
     finished = asyncio.Event()
     call_log = CallLogger(account)
@@ -330,25 +381,68 @@ async def entrypoint(ctx: JobContext):
     try:
         await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
 
-        # STT Engine: Default Deepgram (Nova-3 ultra-fast & accurate) -> Secondary Sarvam AI -> Fallback OpenAI
+        # STT Engine: Primary Deepgram (default) -> Backup Sarvam AI -> Fallback OpenAI
+        stt_candidates = []
         if deepgram_key:
-            stt_engine = deepgram.STT()
-        elif sarvam_key:
+            stt_candidates.append(deepgram.STT())
+        if sarvam_key:
             sarvam_stt_model = os.getenv("SARVAM_STT_MODEL", "saaras:v3")
-            stt_engine = sarvam.STT(api_key=sarvam_key, language="en-IN", model=sarvam_stt_model)
-        else:
-            stt_engine = openai.STT()
+            stt_candidates.append(
+                sarvam.STT(
+                    api_key=sarvam_key,
+                    language="en-IN",
+                    model=sarvam_stt_model,
+                )
+            )
+        if not stt_candidates and openai_key:
+            stt_candidates.append(openai.STT())
+        if not stt_candidates:
+            stt_candidates.append(openai.STT())
 
-        # LLM Engine: Primary Groq LPU -> Backup Groq LPU -> Fallback OpenAI
+        stt_engine = (
+            stt.FallbackAdapter(
+                stt=stt_candidates,
+                attempt_timeout=3.0,
+                max_retry_per_stt=1,
+            )
+            if len(stt_candidates) > 1
+            else stt_candidates[0]
+        )
+
+        # LLM Engine: Multi-tier failover across Groq model pools and LiveKit Cloud Inference
         groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+        groq_backup_model = os.getenv("GROQ_BACKUP_MODEL", "openai/gpt-oss-120b")
         llm_candidates = []
 
         if groq_key:
             llm_candidates.append(groq.LLM(api_key=groq_key, model=groq_model))
+            if groq_backup_model and groq_backup_model != groq_model:
+                llm_candidates.append(groq.LLM(api_key=groq_key, model=groq_backup_model))
+
         if groq_backup_key and groq_backup_key != groq_key:
             llm_candidates.append(groq.LLM(api_key=groq_backup_key, model=groq_model))
-        if not llm_candidates and openai_key:
+            if groq_backup_model and groq_backup_model != groq_model:
+                llm_candidates.append(groq.LLM(api_key=groq_backup_key, model=groq_backup_model))
+
+        # LiveKit Cloud Gateway Inference as high-capacity backup (enterprise rate limits)
+        lk_key = os.getenv("LIVEKIT_API_KEY")
+        lk_secret = os.getenv("LIVEKIT_API_SECRET")
+        if lk_key and lk_secret:
+            try:
+                from livekit.agents.inference import llm as lk_llm
+                llm_candidates.append(
+                    lk_llm.LLM(
+                        model="google/gemini-2.5-flash",
+                        api_key=lk_key,
+                        api_secret=lk_secret,
+                    )
+                )
+            except Exception as e:
+                logger.debug("LiveKit Cloud inference LLM not attached: %s", e)
+
+        if openai_key:
             llm_candidates.append(openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini")))
+
         if not llm_candidates:
             llm_candidates.append(openai.LLM(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini")))
 
@@ -358,8 +452,17 @@ async def entrypoint(ctx: JobContext):
             else llm_candidates[0]
         )
 
-        # TTS Engine: Primary Sarvam AI (low-cost bulbul:v3 with female voice) -> Backup Cartesia (Sonic-3 female) -> Fallback OpenAI
+        # TTS Engine: Primary Deepgram Aura (default) -> Backup 1 Sarvam AI -> Backup 2 Cartesia -> Fallback OpenAI
         tts_candidates = []
+
+        if deepgram_key:
+            deepgram_tts_model = os.getenv("DEEPGRAM_TTS_MODEL", "aura-2-asteria-en")
+            tts_candidates.append(
+                deepgram.TTS(
+                    api_key=deepgram_key,
+                    model=deepgram_tts_model,
+                )
+            )
 
         if sarvam_key:
             sarvam_tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
@@ -394,16 +497,33 @@ async def entrypoint(ctx: JobContext):
             tts_candidates.append(openai.TTS(voice="nova"))
 
         tts_engine = (
-            tts.FallbackAdapter(tts=tts_candidates)
+            tts.FallbackAdapter(tts=tts_candidates, max_retry_per_tts=1)
             if len(tts_candidates) > 1
             else tts_candidates[0]
         )
 
+        vad_instance = None
+        if hasattr(ctx, "proc") and hasattr(ctx.proc, "userdata"):
+            vad_instance = ctx.proc.userdata.get("vad")
+        if vad_instance is None:
+            vad_instance = _get_vad()
+
         session = AgentSession(
-            vad=silero.VAD.load(),
+            vad=vad_instance,
             stt=stt_engine,
             llm=llm_engine,
             tts=tts_engine,
+            turn_handling=TurnHandlingOptions(
+                endpointing=EndpointingOptions(
+                    mode="fixed",
+                    min_delay=0.35,
+                    max_delay=1.0,
+                ),
+                preemptive_generation=PreemptiveGenerationOptions(
+                    enabled=False,  # Stops burning tokens on speculative mid-utterance turns
+                ),
+            ),
+            min_consecutive_speech_delay=0.0,
         )
 
         # --- Transcript capture: listen for conversation items ---
@@ -472,9 +592,15 @@ async def entrypoint(ctx: JobContext):
                 if client_to_close is not None:
                     await client_to_close.aclose()
 
-        await asyncio.wait_for(
-            ctx.wait_for_participant(identity=account.participantIdentity), timeout=30,
-        )
+        is_console = room_name.startswith("console-") or "console" in room_name
+        if is_console or not account.participantIdentity:
+            participant = await asyncio.wait_for(ctx.wait_for_participant(), timeout=30)
+            account.participantIdentity = participant.identity
+        else:
+            await asyncio.wait_for(
+                ctx.wait_for_participant(identity=account.participantIdentity), timeout=30,
+            )
+
         if finished.is_set():
             return
         await session.start(

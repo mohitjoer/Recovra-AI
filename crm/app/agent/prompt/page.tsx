@@ -199,7 +199,7 @@ export default function AgentPromptPage() {
             )}
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Define Alex&rsquo;s conversational persona, negotiation boundaries, and objection-handling rules for live calls.
+            Define Sarah&rsquo;s conversational persona, negotiation boundaries, and objection-handling rules for live calls.
           </p>
         </div>
 
@@ -305,14 +305,14 @@ export default function AgentPromptPage() {
           </span>
         </div>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          The opening sentence spoken by Alex as soon as the borrower picks up the call.
+          The opening sentence spoken by Sarah as soon as the borrower picks up the call.
         </p>
         <input
           id="greeting-template-input"
           type="text"
           value={greetingText}
           onChange={(e) => setGreetingText(e.target.value)}
-          placeholder="Hello, this is Alex calling from {company_name}. Am I speaking with {debtor_name}?"
+          placeholder="Hello, this is Sarah calling from {company_name}. Am I speaking with {debtor_name}?"
           className="w-full px-3.5 py-2 text-xs font-mono rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white focus:ring-1 focus:ring-zinc-900 dark:focus:ring-white transition-colors"
         />
         <div className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-2 pt-0.5">

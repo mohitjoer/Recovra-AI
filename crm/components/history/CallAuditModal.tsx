@@ -62,7 +62,7 @@ export function CallAuditModal({ call, onClose }: CallAuditModalProps) {
             <div key={t.id} className="text-xs space-y-0.5">
               <div className="flex items-center gap-2">
                 <span className={`font-bold ${t.speaker === 'agent' ? 'text-white' : 'text-zinc-300'}`}>
-                  {t.speaker === 'agent' ? 'AI Specialist (Alex)' : call.debtorName}
+                  {t.speaker === 'agent' ? 'Recovery Specialist (Sarah)' : call.debtorName}
                 </span>
                 <span className="text-[10px] text-zinc-400">{t.timestamp}</span>
               </div>

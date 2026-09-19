@@ -14,7 +14,7 @@ const SCENARIOS = {
       {
         id: '1',
         speaker: 'agent',
-        text: 'Hello, this is Alex with account services regarding your outstanding balance of $1,450.00. How can we work together to bring this account current today?',
+        text: 'Hello, this is Sarah with account services regarding your outstanding balance of $1,450.00. How can we work together to bring this account current today?',
       },
       {
         id: '2',

@@ -77,7 +77,7 @@ export function FeatureBento() {
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
-                <span>Speaker: Agent Alex</span>
+                <span>Speaker: Agent Sarah</span>
                 <span>Sentiment: Cooperative (0.89)</span>
               </div>
             </div>
