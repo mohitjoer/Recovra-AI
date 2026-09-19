@@ -161,10 +161,10 @@ export function HeroSection({ onOpenDemoModal }: HeroSectionProps) {
                 {/* Agent Turn 1: Mini Miranda */}
                 <div className="flex flex-col items-start space-y-1">
                   <span className="text-[10px] font-mono text-zinc-500 uppercase">
-                    Recovra Agent Alex (Disclosing)
+                    Recovra Agent Sarah (Disclosing)
                   </span>
                   <div className="p-3.5 rounded-2xl rounded-tl-sm bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 leading-relaxed max-w-[92%]">
-                    &ldquo;Hello, this is Alex regarding your account. This call is an attempt to resolve an outstanding balance. Can we discuss options to bring this current today?&rdquo;
+                    &ldquo;Hello, this is Sarah regarding your account. This call is an attempt to resolve an outstanding balance. Can we discuss options to bring this current today?&rdquo;
                   </div>
                 </div>
 
@@ -181,7 +181,7 @@ export function HeroSection({ onOpenDemoModal }: HeroSectionProps) {
                 {/* Agent Turn 2 with Structured Plan */}
                 <div className="flex flex-col items-start space-y-1">
                   <span className="text-[10px] font-mono text-zinc-500 uppercase">
-                    Recovra Agent Alex (Structuring Plan)
+                    Recovra Agent Sarah (Structuring Plan)
                   </span>
                   <div className="p-3.5 rounded-2xl rounded-tl-sm bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 leading-relaxed max-w-[92%]">
                     &ldquo;Under our payment policy, I can approve a two-installment schedule: 50% scheduled for this Friday and 50% on the 1st of next month, waiving subsequent late penalties. A secure confirmation SMS has been dispatched.&rdquo;

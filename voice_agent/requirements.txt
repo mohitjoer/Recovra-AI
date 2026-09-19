@@ -1,6 +1,8 @@
 livekit-agents[openai,silero,deepgram]==1.8.2
 livekit-plugins-groq==1.8.2
 livekit-plugins-sarvam==1.8.2
+livekit-plugins-cartesia==1.8.2
 python-dotenv>=1.0,<2
 aiohttp>=3.10,<4
 pydantic>=2.0,<3
+

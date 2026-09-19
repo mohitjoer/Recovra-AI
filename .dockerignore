@@ -1,5 +1,7 @@
 node_modules
+**/node_modules
 .next
+**/.next
 .git
 .gitignore
 *.log
@@ -8,6 +10,10 @@ npm-debug.log*
 .env*.local
 crm/data/*.db*
 crm/data/*.sqlite*
-agent/__pycache__
-agent/.venv
+voice_agent/__pycache__
+voice_agent/.venv
+**/__pycache__
+**/.venv
 agents/
+.agents/
+

@@ -1,10 +1,24 @@
 import { MongoClient, Db } from 'mongodb';
+import dns from 'node:dns';
+
+// Ensure IPv4 is prioritized in container networks to prevent IPv6 ENETUNREACH
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {}
 
 const uri =
   process.env.MONGODB_URI ||
   'mongodb+srv://Vercel-Admin-atlas-citron-school:cNphrvKaTdiDGY1B@atlas-citron-school.9qebpci.mongodb.net/?retryWrites=true&w=majority';
 
-const options = {};
+const options = {
+  family: 4,
+  serverSelectionTimeoutMS: 15000,
+  connectTimeoutMS: 15000,
+  socketTimeoutMS: 30000,
+  maxPoolSize: 20,
+  minPoolSize: 2,
+};
+
 
 let client: MongoClient;
 let clientPromise: Promise<MongoClient>;

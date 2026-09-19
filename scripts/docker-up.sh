@@ -16,11 +16,10 @@ if [ ! -f .env ]; then
   fi
 fi
 
-# Ensure data directory exists
-mkdir -p crm/data
-
-docker compose up -d --build
+# Ensure build exists or start directly
+docker compose up -d "$@"
 
 echo -e "${GREEN}==>${NC} Stack is up and running!"
 echo -e "${GREEN}==>${NC} SaaS CRM: http://localhost:3000"
-echo -e "${GREEN}==>${NC} Run './start.sh logs' to monitor container output."
+echo -e "${GREEN}==>${NC} Health:   http://localhost:3000/api/health"
+echo -e "${GREEN}==>${NC} Run './start.sh logs' to monitor container output in real time."

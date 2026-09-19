@@ -232,7 +232,7 @@ export default function AgentPage() {
                       Outbound Spoken Greeting Preview
                     </div>
                     <p className="font-mono text-zinc-700 dark:text-zinc-300 text-[11px] leading-relaxed">
-                      &ldquo;Hello, this is Alex calling from <span className="font-semibold text-zinc-950 dark:text-white underline decoration-zinc-300 underline-offset-2">{companyName.trim() || 'Recovra'}</span>. Am I speaking with [Debtor Name]?&rdquo;
+                      &ldquo;Hello, this is Sarah calling from <span className="font-semibold text-zinc-950 dark:text-white underline decoration-zinc-300 underline-offset-2">{companyName.trim() || 'Recovra'}</span>. Am I speaking with [Debtor Name]?&rdquo;
                     </p>
                   </div>
                 </div>
