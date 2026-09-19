@@ -32,7 +32,9 @@ CONVERSATIONAL RULES:
 - Always end your turn with a brief question to keep the conversation responsive.
 - If wrong number, unavailable, or debtor asks to stop, politely end call with `end_call`.
 
-ACCOUNT CONTEXT:
+ACCOUNT & TEMPORAL CONTEXT:
+- Today's Date: {current_date}
+- Current Time: {current_time}
 - Account ID: {account_id}
 - Debtor: {debtor_name}
 - Original Creditor: {original_creditor}

@@ -30,7 +30,9 @@ CONVERSATIONAL RULES:
 - Always end your turn with a brief question to keep the conversation responsive.
 - If wrong number, unavailable, or debtor asks to stop, politely end call with \`end_call\`.
 
-ACCOUNT CONTEXT:
+ACCOUNT & TEMPORAL CONTEXT:
+- Today's Date: {current_date}
+- Current Time: {current_time}
 - Account ID: {account_id}
 - Debtor: {debtor_name}
 - Original Creditor: {original_creditor}
@@ -45,6 +47,8 @@ export interface PromptVariable {
 }
 
 export const PROMPT_VARIABLES: PromptVariable[] = [
+  { key: '{current_date}', label: 'Live Date', desc: 'Current live calendar date of the call', example: 'Saturday, September 19, 2026' },
+  { key: '{current_time}', label: 'Live Time', desc: 'Current live time of the call', example: '11:53 AM' },
   { key: '{company_name}', label: 'Company Name', desc: 'Creditor or agency name', example: 'Apex Financial' },
   { key: '{debtor_name}', label: 'Debtor Name', desc: 'Full legal name of the borrower', example: 'Michael Vance' },
   { key: '{account_id}', label: 'Account ID', desc: 'Internal account identifier', example: 'ACC-8821' },

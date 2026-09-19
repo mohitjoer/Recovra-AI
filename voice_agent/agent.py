@@ -196,12 +196,18 @@ class CallContext(BaseModel):
 
 class CollectionAssistant(Agent):
     def __init__(self, account: CallContext, ctx: JobContext):
+        now = datetime.now()
+        current_date_str = now.strftime("%A, %B %d, %Y")
+        current_time_str = now.strftime("%I:%M %p")
+
         template = (
             account.customPrompt.strip()
             if account.customPrompt and account.customPrompt.strip()
             else COLLECTION_AGENT_SYSTEM_PROMPT
         )
         format_vars = {
+            "current_date": current_date_str,
+            "current_time": current_time_str,
             "account_id": account.accountId,
             "debtor_name": account.debtorName,
             "company_name": account.companyName,
@@ -213,6 +219,10 @@ class CollectionAssistant(Agent):
         instructions = template
         for k, v in format_vars.items():
             instructions = instructions.replace(f"{{{k}}}", v)
+
+        # Guarantee live temporal context is present even if a custom prompt omitted the placeholders
+        if current_date_str not in instructions:
+            instructions += f"\n\nTEMPORAL CONTEXT:\n- Today's Date: {current_date_str}\n- Current Time: {current_time_str}"
 
         super().__init__(instructions=instructions)
         self.account = account
@@ -344,6 +354,7 @@ async def entrypoint(ctx: JobContext):
 
 
         account = CallContext.model_validate(meta_dict)
+        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         groq_key = os.getenv("GROQ_API_KEY")
         groq_backup_key = os.getenv("GROQ_API_KEY_BACKUP") or os.getenv("GROQ_BACKUP_API_KEY")
         sarvam_key = os.getenv("SARVAM_API_KEY") or os.getenv("SARVAM_API")
@@ -351,8 +362,8 @@ async def entrypoint(ctx: JobContext):
         deepgram_key = os.getenv("DEEPGRAM_API_KEY")
         openai_key = os.getenv("OPENAI_API_KEY")
 
-        if not groq_key and not groq_backup_key and not openai_key:
-            raise ValueError("GROQ_API_KEY (or OPENAI_API_KEY) is required")
+        if not gemini_key and not groq_key and not groq_backup_key and not openai_key:
+            raise ValueError("GEMINI_API_KEY, GROQ_API_KEY (or OPENAI_API_KEY) is required")
         if not deepgram_key and not sarvam_key and not openai_key and not cartesia_key:
             raise ValueError("DEEPGRAM_API_KEY, SARVAM_API_KEY, CARTESIA_API_KEY, or OPENAI_API_KEY is required for voice STT/TTS")
 
@@ -409,11 +420,24 @@ async def entrypoint(ctx: JobContext):
             else stt_candidates[0]
         )
 
-        # LLM Engine: Multi-tier failover across Groq model pools and LiveKit Cloud Inference
+        # LLM Engine: Primary Gemini (gemini-3.5-flash-lite) -> Backup Groq -> LiveKit Cloud Inference / OpenAI
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        gemini_base_url = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
         groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
         groq_backup_model = os.getenv("GROQ_BACKUP_MODEL", "openai/gpt-oss-120b")
         llm_candidates = []
 
+        # 1. Primary Default: Google Gemini (gemini-3.5-flash-lite via OpenAI-compatible endpoint)
+        if gemini_key:
+            llm_candidates.append(
+                openai.LLM(
+                    model=gemini_model,
+                    api_key=gemini_key,
+                    base_url=gemini_base_url,
+                )
+            )
+
+        # 2. Backup: Groq LPU engine (ultra-fast failover pool)
         if groq_key:
             llm_candidates.append(groq.LLM(api_key=groq_key, model=groq_model))
             if groq_backup_model and groq_backup_model != groq_model:
