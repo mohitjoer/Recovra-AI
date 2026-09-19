@@ -188,63 +188,67 @@ export const db = {
       }, resolvedUserId);
     }
 
-    // If call was not answered or went to voicemail, schedule a queued reattempt
-    if (call.disposition === 'NO_ANSWER' || call.disposition === 'VOICEMAIL') {
-      try {
-        const settings = await db.getQueueSettings(resolvedUserId);
-        if (settings.autoReattemptEnabled) {
-          const existingQueue = await database
-            .collection<QueuedCall>('queued_calls')
-            .findOne({ accountId: call.accountId, ...(resolvedUserId ? { userId: resolvedUserId } : {}) });
+    // Reconcile and synchronize queued_calls for this account
+    try {
+      const settings = await db.getQueueSettings(resolvedUserId);
+      const isResolved =
+        call.status === 'COMPLETED' &&
+        (call.disposition === 'PROMISE_TO_PAY' ||
+          call.disposition === 'PAYMENT_PLAN' ||
+          call.disposition === 'SETTLEMENT_OFFERED');
 
-          const previousAttempts = existingQueue?.attemptCount ?? 0;
-          const currentAttemptCount = previousAttempts + 1;
+      const existingQueue = await database
+        .collection<QueuedCall>('queued_calls')
+        .findOne({ accountId: call.accountId, ...(resolvedUserId ? { userId: resolvedUserId } : {}) });
 
-          if (currentAttemptCount <= settings.maxReattempts) {
-            const nextAttemptDate = new Date(Date.now() + settings.reattemptIntervalMinutes * 60 * 1000);
-
-            const queuedCall: QueuedCall = {
-              id: existingQueue?.id || `Q-${Math.floor(1000 + Math.random() * 9000)}`,
-              userId: resolvedUserId,
-              accountId: call.accountId,
-              debtorName: call.debtorName,
-              phoneNumber: account?.phone || '',
-              originalCreditor: account?.originalCreditor || 'Direct Portfolio',
-              currentBalance: account?.currentBalance || 0,
-              lastAttemptAt: call.startTime || new Date().toISOString(),
-              lastDisposition: call.disposition,
-              attemptCount: currentAttemptCount,
-              maxAttempts: settings.maxReattempts,
-              nextAttemptAt: nextAttemptDate.toISOString(),
-              status: 'QUEUED',
-              createdAt: existingQueue?.createdAt || new Date().toISOString(),
-              notes: `Auto-scheduled reattempt after ${call.disposition.replace('_', ' ').toLowerCase()}`,
-            };
-
-            await db.upsertQueuedCall(queuedCall, resolvedUserId);
-          } else if (existingQueue) {
-            await db.updateQueuedCall(existingQueue.id, {
-              status: 'EXHAUSTED',
-              attemptCount: currentAttemptCount,
-              lastAttemptAt: call.startTime || new Date().toISOString(),
-              lastDisposition: call.disposition,
-              notes: 'Max reattempt limit reached.',
-            }, resolvedUserId);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to queue reattempt for call:', err);
-      }
-    } else if (call.status === 'COMPLETED') {
-      // If call connected, resolve any active queued calls for this account
-      try {
+      if (isResolved) {
+        // Resolve all queue records for this account
         await database.collection('queued_calls').updateMany(
-          { accountId: call.accountId, status: { $in: ['QUEUED', 'DUE'] }, ...(resolvedUserId ? { userId: resolvedUserId } : {}) },
-          { $set: { status: 'COMPLETED', notes: `Resolved via ${call.disposition}` } }
+          { accountId: call.accountId, ...(resolvedUserId ? { userId: resolvedUserId } : {}) },
+          { $set: { status: 'COMPLETED', notes: `Resolved via ${call.disposition.replace(/_/g, ' ')}` } }
         );
-      } catch {
-        // ignore
+      } else if (existingQueue) {
+        // Unresolved attempt (FAILED, NO_ANSWER, VOICEMAIL, CALL_BACK, etc.)
+        const maxAttempts = existingQueue.maxAttempts || settings.maxReattempts || 3;
+        const currentAttemptCount = existingQueue.attemptCount || 1;
+        const intervalMins = settings.reattemptIntervalMinutes || 30;
+
+        if (settings.autoReattemptEnabled && currentAttemptCount < maxAttempts) {
+          const nextAttemptDate = new Date(Date.now() + intervalMins * 60 * 1000);
+          await database.collection('queued_calls').updateOne(
+            { id: existingQueue.id },
+            {
+              $set: {
+                status: 'QUEUED',
+                lastAttemptAt: call.startTime || new Date().toISOString(),
+                lastDisposition: call.disposition,
+                nextAttemptAt: nextAttemptDate.toISOString(),
+                notes:
+                  call.status === 'FAILED'
+                    ? 'Reattempt scheduled after carrier failure'
+                    : `Auto-scheduled reattempt after ${call.disposition.replace(/_/g, ' ').toLowerCase()}`,
+              },
+            }
+          );
+        } else {
+          await database.collection('queued_calls').updateOne(
+            { id: existingQueue.id },
+            {
+              $set: {
+                status: 'EXHAUSTED',
+                lastAttemptAt: call.startTime || new Date().toISOString(),
+                lastDisposition: call.disposition,
+                notes:
+                  call.status === 'FAILED'
+                    ? 'Carrier connection failed (call rejected)'
+                    : 'Max reattempt limit reached.',
+              },
+            }
+          );
+        }
       }
+    } catch (err) {
+      console.error('Failed to synchronize queued call on addCall:', err);
     }
 
     return toInsert;
