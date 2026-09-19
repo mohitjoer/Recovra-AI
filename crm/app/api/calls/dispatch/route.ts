@@ -107,8 +107,12 @@ export async function POST(req: NextRequest) {
     await db.addCall(newCall, userId);
 
     // Record in queued_calls so it immediately appears in /queue under Dialing
+    const existingQueueList = await db.getQueuedCalls(userId);
+    const existingQueue = existingQueueList.find((q) => q.accountId === account.id);
+    const attemptCount = (existingQueue?.attemptCount || 0) + 1;
+
     const queueRecord: QueuedCall = {
-      id: `Q-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: existingQueue?.id || `Q-${Math.floor(1000 + Math.random() * 9000)}`,
       userId,
       accountId: account.id,
       debtorName: account.name,
@@ -117,11 +121,11 @@ export async function POST(req: NextRequest) {
       currentBalance: dueAmount,
       lastAttemptAt: new Date().toISOString(),
       lastDisposition: 'CALL_BACK',
-      attemptCount: 1,
+      attemptCount,
       maxAttempts: settings.maxReattempts || 3,
       nextAttemptAt: new Date().toISOString(),
       status: 'IN_PROGRESS',
-      createdAt: new Date().toISOString(),
+      createdAt: existingQueue?.createdAt || new Date().toISOString(),
       notes: `Outbound call triggered on $${dueAmount.toFixed(2)} due balance`,
     };
     await db.upsertQueuedCall(queueRecord, userId);

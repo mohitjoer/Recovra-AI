@@ -15,14 +15,50 @@ export async function GET(req: NextRequest) {
       db.getQueuedCalls(tenant.userId),
     ]);
 
-    // Refresh dynamic status based on current time (e.g. mark overdue QUEUED as DUE)
-    const nowIso = new Date().toISOString();
-    const updatedCalls = queuedCalls.map((call) => {
-      if (call.status === 'QUEUED' && call.nextAttemptAt <= nowIso) {
-        return { ...call, status: 'DUE' as const };
-      }
-      return call;
-    });
+    // Refresh dynamic status based on current time (e.g. mark overdue QUEUED as DUE, heal stale IN_PROGRESS)
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const updatedCalls = await Promise.all(
+      queuedCalls.map(async (call) => {
+        if (call.status === 'IN_PROGRESS') {
+          const attemptTime = new Date(call.lastAttemptAt || call.createdAt).getTime();
+          // If in progress for over 30 seconds, verify if call is actually still ongoing
+          if (now - attemptTime > 30000) {
+            const calls = await db.getCalls(tenant.userId);
+            const isCallActive = calls.some(
+              (c) => c.accountId === call.accountId && c.status === 'IN_PROGRESS'
+            );
+            if (!isCallActive) {
+              const maxAttempts = call.maxAttempts || settings.maxReattempts || 3;
+              const isExhausted = (call.attemptCount || 1) >= maxAttempts;
+              const nextStatus = isExhausted ? 'EXHAUSTED' : 'QUEUED';
+              const nextAttempt = new Date(
+                now + (settings.reattemptIntervalMinutes || 30) * 60 * 1000
+              ).toISOString();
+
+              const healed = await db.updateQueuedCall(
+                call.id,
+                {
+                  status: nextStatus,
+                  nextAttemptAt: nextAttempt,
+                  notes: isExhausted
+                    ? 'Max attempts reached'
+                    : 'Reattempt queued (previous attempt concluded)',
+                },
+                tenant.userId
+              );
+              return healed || { ...call, status: nextStatus };
+            }
+          }
+        }
+
+        if (call.status === 'QUEUED' && call.nextAttemptAt <= nowIso) {
+          return { ...call, status: 'DUE' as const };
+        }
+        return call;
+      })
+    );
 
     return NextResponse.json({
       settings,
