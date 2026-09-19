@@ -158,7 +158,10 @@ export default function AgentPromptPage() {
 
   // Compile preview with mock account
   const renderMockPreview = (raw: string) => {
+    const now = new Date();
     const mock = {
+      '{current_date}': now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+      '{current_time}': now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
       '{company_name}': companyName,
       '{debtor_name}': 'Michael Vance',
       '{account_id}': 'ACC-8821',
