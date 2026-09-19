@@ -153,9 +153,12 @@ class CallLogger:
             self.call_status,
             disposition,
         )
+        key = os.getenv("CRM_AGENT_API_KEY", "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
         try:
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=15),
+                headers=headers,
             ) as client:
                 async with client.post(
                     f"{CRM_API_BASE}/calls", json=payload, allow_redirects=False,
@@ -227,6 +230,23 @@ class CollectionAssistant(Agent):
         super().__init__(instructions=instructions)
         self.account = account
         self.ctx = ctx
+
+    async def on_enter(self) -> None:
+        active_greeting = (
+            self.account.greetingTemplate.strip()
+            if self.account.greetingTemplate and self.account.greetingTemplate.strip()
+            else GREETING_TEMPLATE
+        )
+        greeting_text = (
+            active_greeting.format(
+                debtor_name=self.account.debtorName,
+                company_name=self.account.companyName,
+            )
+            if "{company_name}" in active_greeting
+            else active_greeting.format(debtor_name=self.account.debtorName)
+        )
+        logger.info("CollectionAssistant on_enter: sending greeting: '%s'", greeting_text)
+        self.session.say(greeting_text)
 
     async def sync_crm(self, path: str, payload: dict) -> bool:
         key = os.getenv("CRM_AGENT_API_KEY")
@@ -560,6 +580,22 @@ async def entrypoint(ctx: JobContext):
                 except Exception as err:
                     logger.debug("Error processing conversation item: %s", err)
 
+            @session.on("agent_state_changed")
+            def on_agent_state(ev):
+                logger.info("Agent state: %s", getattr(ev, "new_state", ev))
+
+            @session.on("user_state_changed")
+            def on_user_state(ev):
+                logger.info("User state: %s", getattr(ev, "new_state", ev))
+
+            @session.on("speech_created")
+            def on_speech_created(ev):
+                logger.info("Speech created: %s", getattr(ev, "user_question", "assistant turn"))
+
+            @session.on("error")
+            def on_session_err(ev):
+                logger.error("Session error event: %s", ev)
+
             @session.on("function_tools_executed")
             def on_tools_executed(ev):
                 try:
@@ -627,30 +663,22 @@ async def entrypoint(ctx: JobContext):
 
         if finished.is_set():
             return
+
+        room_opts = room_io.RoomOptions(
+            text_input=False,
+            delete_room_on_close=bool(account.phone_number),
+        )
+        if not is_console and account.participantIdentity:
+            room_opts.participant_identity = account.participantIdentity
+
+        assistant = CollectionAssistant(account, ctx)
+        logger.info("Starting AgentSession for room %s (is_console=%s)", room_name, is_console)
         await session.start(
             room=ctx.room,
-            agent=CollectionAssistant(account, ctx),
-            room_options=room_io.RoomOptions(
-                participant_identity=account.participantIdentity,
-                text_input=False,
-                delete_room_on_close=bool(account.phone_number),
-            ),
+            agent=assistant,
+            room_options=room_opts,
             record=False,
         )
-        active_greeting = (
-            account.greetingTemplate.strip()
-            if account.greetingTemplate and account.greetingTemplate.strip()
-            else GREETING_TEMPLATE
-        )
-        greeting_text = (
-            active_greeting.format(
-                debtor_name=account.debtorName,
-                company_name=account.companyName,
-            )
-            if "{company_name}" in active_greeting
-            else active_greeting.format(debtor_name=account.debtorName)
-        )
-        await session.say(greeting_text)
         await asyncio.wait_for(finished.wait(), timeout=900)
     except api.TwirpError as error:
         call_log.call_status = "FAILED"

@@ -144,12 +144,42 @@ export const db = {
       }
     }
 
-    const toInsert = {
-      ...call,
-      userId: resolvedUserId,
-    };
+    // If an IN_PROGRESS call already exists for this account, update it rather than inserting duplicate
+    const toInsert: CallRecord = { ...call, userId: resolvedUserId };
+    let isUpdated = false;
+    if (call.accountId && call.status !== 'IN_PROGRESS') {
+      const existingInProgress = await database.collection<CallRecord>('calls').findOne({
+        accountId: call.accountId,
+        status: 'IN_PROGRESS',
+        ...(resolvedUserId ? { userId: resolvedUserId } : {}),
+      });
 
-    await database.collection<CallRecord>('calls').insertOne(toInsert as any);
+      if (existingInProgress) {
+        await database.collection<CallRecord>('calls').updateOne(
+          { id: existingInProgress.id },
+          {
+            $set: {
+              status: call.status,
+              disposition: call.disposition,
+              durationSeconds: call.durationSeconds,
+              sentiment: call.sentiment,
+              complianceScore: call.complianceScore,
+              miniMirandaPassed: call.miniMirandaPassed,
+              transcript: call.transcript,
+              summary: call.summary,
+              amountPromised: call.amountPromised,
+              promisedDate: call.promisedDate,
+            },
+          }
+        );
+        toInsert.id = existingInProgress.id;
+        isUpdated = true;
+      }
+    }
+
+    if (!isUpdated) {
+      await database.collection<CallRecord>('calls').insertOne(toInsert as any);
+    }
 
     // Update account last contact date
     if (call.accountId) {
@@ -218,6 +248,36 @@ export const db = {
     }
 
     return toInsert;
+  },
+
+  finishInProgressCall: async (
+    accountId?: string,
+    userId?: string,
+    status: 'COMPLETED' | 'FAILED' = 'COMPLETED'
+  ): Promise<void> => {
+    const database = await getDb();
+    const query: any = { status: 'IN_PROGRESS' };
+    if (accountId) query.accountId = accountId;
+    if (userId) query.userId = userId;
+
+    await database.collection<CallRecord>('calls').updateMany(query, {
+      $set: {
+        status,
+        durationSeconds: 15,
+        disposition: status === 'COMPLETED' ? 'CALL_BACK' : 'NO_ANSWER',
+      },
+    });
+
+    const queueQuery: any = { status: 'IN_PROGRESS' };
+    if (accountId) queueQuery.accountId = accountId;
+    if (userId) queueQuery.userId = userId;
+
+    await database.collection<QueuedCall>('queued_calls').updateMany(queueQuery, {
+      $set: {
+        status: status === 'COMPLETED' ? 'COMPLETED' : 'QUEUED',
+        lastAttemptAt: new Date().toISOString(),
+      },
+    });
   },
 
   getCampaigns: async (userId?: string): Promise<Campaign[]> => {

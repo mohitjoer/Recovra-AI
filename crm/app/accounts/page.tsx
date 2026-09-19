@@ -12,6 +12,7 @@ import {
   DollarSign,
   ShieldCheck,
   RefreshCw,
+  PhoneCall,
 } from 'lucide-react';
 import { Account, AccountStatus, DpdBucket } from '@/lib/types';
 import { fetcher } from '@/lib/fetcher';
@@ -91,7 +92,7 @@ function AccountsTableHeader() {
         <th className="py-3">Aging &amp; DPD</th>
         <th className="py-3">Status</th>
         <th className="py-3">AI Propensity</th>
-        <th className="py-3 pr-5 w-8"></th>
+        <th className="py-3 pr-5 text-right">Actions</th>
       </tr>
     </thead>
   );
@@ -298,15 +299,7 @@ export default function AccountsPage() {
                   return (
                     <tr
                       key={acc.id}
-                      tabIndex={0}
-                      role="button"
                       onClick={() => setSelectedAccount(acc)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedAccount(acc);
-                        }
-                      }}
                       className={`cursor-pointer transition-colors group ${
                         isSelected
                           ? 'bg-zinc-100/80 dark:bg-zinc-800/70'
@@ -390,7 +383,21 @@ export default function AccountsPage() {
                       </td>
 
                       <td className="py-3 text-right pr-5">
-                        <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-200 ml-auto transition-colors" />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedAccount(acc);
+                            }}
+                            title={`Trigger call on due amount ($${(acc.overdueAmount != null && acc.overdueAmount > 0 ? acc.overdueAmount : acc.currentBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
+                            className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-900 hover:text-white dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:bg-white dark:hover:text-zinc-950 transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          >
+                            <PhoneCall className="w-3 h-3 text-emerald-500" />
+                            <span className="hidden md:inline">Trigger Call</span>
+                          </button>
+                          <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-200 transition-colors" />
+                        </div>
                       </td>
                     </tr>
                   );

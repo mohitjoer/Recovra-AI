@@ -11,17 +11,24 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => null);
     const roomName = body?.roomName;
+    const accountId = body?.accountId;
 
-    if (!roomName) {
-      return NextResponse.json({ error: 'roomName is required' }, { status: 400 });
+    if (!roomName && !accountId) {
+      return NextResponse.json({ error: 'roomName or accountId is required' }, { status: 400 });
     }
 
-    const { roomServiceClient } = getLiveKitClients();
+    if (roomName) {
+      const { roomServiceClient } = getLiveKitClients();
+      try {
+        await roomServiceClient.deleteRoom(roomName);
+      } catch {
+        // Already deleted or closed
+      }
+    }
 
-    try {
-      await roomServiceClient.deleteRoom(roomName);
-    } catch {
-      // Already deleted or closed
+    if (accountId) {
+      const { db } = await import('@/lib/db');
+      await db.finishInProgressCall(accountId, session.user.id, 'COMPLETED');
     }
 
     return NextResponse.json({ success: true, status: 'TERMINATED' });
