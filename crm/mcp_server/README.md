@@ -1,6 +1,6 @@
 # Recovra CRM MCP Server
 
-Model Context Protocol (MCP) server providing AI agents with real-time access to the Recovra Debt Collection CRM ledger, customer accounts, aging balances, and voice call telemetry.
+Optional Model Context Protocol server for one tenant of the Recovra CRM. It can read that user's accounts, aging balances, and call records from the `collection_crm` database. You do not need it to run the CRM or the voice worker.
 
 ---
 
