@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
           : 120,
       status: oneOf(payload.status, CALL_STATUSES, 'COMPLETED'),
       disposition,
-      sentiment: oneOf(payload.sentiment, SENTIMENTS, 'POSITIVE'),
+      sentiment: oneOf(payload.sentiment, SENTIMENTS, 'NEUTRAL'),
       complianceScore,
       miniMirandaPassed,
       transcript: Array.isArray(payload.transcript) ? (payload.transcript as CallRecord['transcript']) : [],

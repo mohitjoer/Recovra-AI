@@ -227,6 +227,7 @@ export default function AccountsPage() {
             className="px-3 py-2 text-xs font-medium rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-900 dark:focus:border-white cursor-pointer"
           >
             <option value="ALL">All Aging Buckets</option>
+            <option value="CURRENT">Current / under 30 days</option>
             <option value="30_DPD">30 Days Past Due</option>
             <option value="60_DPD">60 Days Past Due</option>
             <option value="90_DPD">90 Days Past Due</option>

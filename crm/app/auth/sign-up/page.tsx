@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, ArrowRight, Lock, Mail, Building2, User, AlertCircle } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Building2, User, AlertCircle } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
+import { AuthFrame } from '@/components/auth/AuthFrame';
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -41,33 +41,8 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-8 space-y-6 shadow-xl dark:shadow-2xl dark:shadow-black transition-colors">
-        {/* Brand */}
-        <div className="flex flex-col items-center text-center space-y-3">
-          <Link href="/" className="inline-block hover:opacity-85 transition-opacity pb-1">
-            <Image
-              src="/full_logo_dark.png"
-              alt="Recovra AI Logo"
-              width={140}
-              height={42}
-              priority
-              className="h-9 w-auto object-contain dark:hidden"
-            />
-            <Image
-              src="/full_logo.png"
-              alt="Recovra AI Logo"
-              width={140}
-              height={42}
-              priority
-              className="h-9 w-auto object-contain hidden dark:block"
-            />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Create SaaS Recovery Workspace</h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Launch autonomous AI voice collection infrastructure</p>
-          </div>
-        </div>
+    <AuthFrame title="Create your workspace" subtitle="Start a collection workspace for your team. You can invite operators later.">
+      <div className="space-y-6">
 
         {error && (
           <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl flex items-center gap-2 text-red-700 dark:text-red-400 text-xs">
@@ -154,7 +129,7 @@ export default function SignUpPage() {
             disabled={isPending}
             className="w-full py-3 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-200 dark:text-zinc-950 font-bold rounded-xl shadow-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
           >
-            <span>{isPending ? 'Provisioning Account...' : 'Deploy CRM Workspace'}</span>
+            <span>{isPending ? 'Creating workspace...' : 'Create workspace'}</span>
             <ArrowRight className="w-4 h-4 text-white dark:text-zinc-950" />
           </button>
         </form>
@@ -166,12 +141,8 @@ export default function SignUpPage() {
               Sign in
             </Link>
           </div>
-          <div className="flex items-center justify-center gap-1 text-[11px] text-zinc-500">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>FDCPA Compliant &amp; SOC2 Type II Certified</span>
-          </div>
         </div>
       </div>
-    </div>
+    </AuthFrame>
   );
 }

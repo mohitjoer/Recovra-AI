@@ -1,79 +1,52 @@
 'use client';
 
 import React from 'react';
-import { Database, PhoneCall, ShieldCheck, CheckCircle2, type LucideIcon, Workflow } from 'lucide-react';
 
-interface StageItem {
-  step: string;
-  title: string;
-  desc: string;
-  icon: LucideIcon;
-}
-
-const STAGES: StageItem[] = [
+const STAGES = [
   {
     step: '01',
-    title: 'Ingest Overdue Accounts',
-    desc: 'Connect billing systems (Stripe, QuickBooks, CSV) or trigger via REST API. Recovra unifies debtor balance, contact details, and prior notes into an active account profile.',
-    icon: Database,
+    title: 'Add accounts',
+    desc: 'Create them in the app, or post them to the inbound webhook with the workspace secret. One request accepts up to 100 records, and they are stored for that workspace.',
   },
   {
     step: '02',
-    title: 'Configure CFO Rules & Boundaries',
-    desc: 'Define maximum settlement discount caps, payment installment bounds, calling frequency limits, and daily calling hour windows for each portfolio.',
-    icon: ShieldCheck,
+    title: 'Set the call limits you control',
+    desc: 'Company name, greeting, and operator notes (the voice worker keeps the first 2,000 characters). Retry spacing uses your reattempt interval and max attempts. Each account has its own discount cap.',
   },
   {
     step: '03',
-    title: 'Autonomous Voice Outreach',
-    desc: 'Empathetic voice agents engage debtors with sub-250ms latency. The agent delivers mandatory Mini-Miranda disclosures and negotiates payment arrangements.',
-    icon: PhoneCall,
+    title: 'Place the call',
+    desc: 'The LiveKit worker greets as an automated assistant and asks if it is speaking with the account holder. You configure the SIP trunk and caller ID. This app does not provision a phone number for you.',
   },
   {
     step: '04',
-    title: 'Instant Resolution & Ledger Sync',
-    desc: 'When a debtor commits to a plan, Recovra sends an immediate payment link via SMS and automatically logs promises to pay into your CRM ledger.',
-    icon: CheckCircle2,
+    title: 'Save only what the tools accept',
+    desc: 'A promise, an installment plan that covers the balance in 1–12 months, or a hardship or dispute flag. A discount is quoted and not booked. The transcript is written when the call ends.',
   },
 ];
 
 export function HowItWorks() {
   return (
-    <section id="architecture" className="py-24 px-6 md:px-12 bg-zinc-50 dark:bg-[#0c0c0e] border-t border-zinc-200 dark:border-zinc-800/80">
-      <div className="max-w-5xl mx-auto space-y-12">
-        <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono">
-            <Workflow className="w-3.5 h-3.5" />
-            <span>Execution Lifecycle</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-semibold text-zinc-900 dark:text-white tracking-tight leading-tight">
-            How Recovra resolves overdue balances end-to-end.
-          </h2>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-            Every step is automated, compliant with federal regulations, and visible inside your real-time operations console.
+    <section id="architecture" className="landing-wrap py-20">
+      <div className="grid gap-10 lg:grid-cols-12">
+        <div className="lg:col-span-4">
+          <p className="landing-kicker">What a call run looks like</p>
+          <h2 className="mt-3 text-4xl leading-tight">From an account record to a saved outcome.</h2>
+          <p className="landing-muted mt-4 text-sm leading-relaxed">
+            Each step is something this codebase does. Payment collection, text messages, and a legal sign-off are not among them.
           </p>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {STAGES.map((s) => {
-            const Icon = s.icon;
-            return (
-              <div
-                key={s.step}
-                className="p-6 rounded-2xl bg-white dark:bg-zinc-900/40 border border-zinc-200 dark:border-zinc-800/80 space-y-4 flex flex-col justify-between shadow-xs"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs text-zinc-400 dark:text-zinc-500 font-bold">{s.step}</span>
-                    <Icon className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
-                  </div>
-                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white tracking-tight">{s.title}</h3>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">{s.desc}</p>
-                </div>
+        <ol className="lg:col-span-8">
+          {STAGES.map((stage, index) => (
+            <li key={stage.step} className={`grid grid-cols-[4rem_1fr] gap-4 py-6 ${index === 0 ? '' : 'border-t border-[var(--line)]'}`}>
+              <span className="serif text-3xl text-[var(--accent)]">{stage.step}</span>
+              <div>
+                <h3 className="text-2xl">{stage.title}</h3>
+                <p className="landing-muted mt-2 text-sm leading-relaxed">{stage.desc}</p>
               </div>
-            );
-          })}
-        </div>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

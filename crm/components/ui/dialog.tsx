@@ -35,7 +35,7 @@ const DialogContent = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "relative z-50 grid w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto gap-4 border border-[#1e1e24] bg-[#0e0e11] p-6 shadow-2xl rounded-3xl duration-200 text-left",
+      "relative z-50 grid w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto gap-4 border border-zinc-200 bg-white p-6 shadow-2xl rounded-3xl duration-200 text-left text-zinc-900 dark:border-[#1e1e24] dark:bg-[#0e0e11] dark:text-zinc-100",
       className
     )}
     {...props}
@@ -44,7 +44,7 @@ const DialogContent = React.forwardRef<
     {onClose && (
       <button
         onClick={onClose}
-        className="absolute right-4 top-4 rounded-xl opacity-70 ring-offset-background transition-opacity hover:opacity-100 p-1.5 hover:bg-[#18181c]"
+        className="absolute right-4 top-4 rounded-xl opacity-70 ring-offset-background transition-opacity hover:opacity-100 p-1.5 hover:bg-zinc-100 dark:hover:bg-[#18181c]"
       >
         <X className="h-4 w-4 text-zinc-400" />
         <span className="sr-only">Close</span>
@@ -89,7 +89,7 @@ const DialogTitle = React.forwardRef<
   <h3
     ref={ref}
     className={cn(
-      "text-lg font-bold leading-none tracking-tight text-white",
+      "text-lg font-bold leading-none tracking-tight text-zinc-900 dark:text-white",
       className
     )}
     {...props}

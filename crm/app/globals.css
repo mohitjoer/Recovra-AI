@@ -141,3 +141,142 @@ body {
     --chart-scale-pattern-color: oklch(0.145 0 0);
   }
 }
+
+.landing {
+  --ink: #1c1915;
+  --paper: #f4f0e7;
+  --sheet: #fbf8f2;
+  --line: rgba(28, 25, 21, 0.14);
+  --muted: #6d655c;
+  --accent: #1b6b46;
+  --accent-soft: rgba(27, 107, 70, 0.12);
+  background:
+    radial-gradient(ellipse 70% 40% at 100% -10%, var(--accent-soft), transparent 55%),
+    var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+  font-family: var(--font-landing-sans), "Segoe UI", sans-serif;
+}
+
+.dark .landing {
+  --ink: #f3eee6;
+  --paper: #12110e;
+  --sheet: #1c1a16;
+  --line: rgba(243, 238, 230, 0.14);
+  --muted: #b1a89d;
+  --accent: #9dceb4;
+  --accent-soft: rgba(157, 206, 180, 0.14);
+  color-scheme: dark;
+}
+
+.landing ::selection {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.landing h1,
+.landing h2,
+.landing h3,
+.landing .serif {
+  font-family: var(--font-landing-serif), "Iowan Old Style", Palatino, Georgia, serif;
+  font-weight: 450;
+  letter-spacing: -0.03em;
+}
+
+.landing h1 em,
+.landing h2 em {
+  font-style: italic;
+  font-weight: 450;
+}
+
+.landing a:focus-visible,
+.landing button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.landing section[id] {
+  scroll-margin-top: 5.5rem;
+}
+
+.landing-wrap {
+  width: min(72rem, calc(100% - 2.5rem));
+  margin-inline: auto;
+}
+
+.landing-kicker {
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.landing-muted {
+  color: var(--muted);
+}
+
+.landing-sheet {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+}
+
+.landing-frame {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  overflow: hidden;
+}
+
+.landing-btn,
+.landing-btn-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 1.2rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: transform 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.landing-btn {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.landing-btn:hover {
+  transform: translateY(-1px);
+}
+
+.landing-btn-line {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.landing-btn-line:hover {
+  background: var(--accent-soft);
+}
+
+.landing-invert {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.landing-invert .landing-btn {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.landing-invert .landing-btn-line {
+  color: var(--paper);
+  border-color: color-mix(in srgb, var(--paper) 28%, transparent);
+}
+
+.landing-invert .landing-muted {
+  color: color-mix(in srgb, var(--paper) 68%, transparent);
+}

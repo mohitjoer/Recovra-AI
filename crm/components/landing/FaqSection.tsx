@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, HelpCircle } from 'lucide-react';
 
 interface FaqItem {
   question: string;
@@ -10,90 +9,68 @@ interface FaqItem {
 
 const FAQS: FaqItem[] = [
   {
-    question: 'How does Recovra guarantee FDCPA and TCPA legal compliance?',
+    question: 'How does Recovra handle collection disclosures?',
     answer:
-      'Compliance is hardcoded into the conversational state machine. The voice agent automatically delivers the required statutory Mini-Miranda disclosures before any account balance details are shared. Furthermore, all calls are time-zone locked between 8:00 AM and 9:00 PM local debtor time, and the system algorithmically caps call frequency according to CFPB Reg F (7-in-7) rules. Any verbal dispute or cease-and-desist request triggers an immediate freeze.',
+      'The voice assistant is instructed to identify itself as automated, confirm it is speaking with the account holder, and then say the call is an attempt to collect a debt before it states the balance. The call record marks that disclosure present only when the transcript contains that phrase. Recovra does not replace a review of your own calling program.',
   },
   {
-    question: 'Does the voice agent sound like a robotic IVR or a natural human specialist?',
+    question: 'Does the voice agent sound like a person, and how fast is it?',
     answer:
-      'Recovra utilizes an ultra-low latency voice pipeline (sub-250ms turn latency) that speaks with natural conversational cadences, empathetic inflection, and intelligent pause handling. Borrowers frequently converse naturally without noticing artificial delays, leading to an average 41.2% Promise-to-Pay (PTP) commitment rate.',
+      'It is instructed never to claim it is a human. Speech quality and turn time depend on the LiveKit, speech, and phone providers you connect. This app does not measure or guarantee a latency number, and it does not publish a promise-to-pay rate.',
   },
   {
-    question: 'Can human recovery officers listen in or intervene on live calls?',
+    question: 'Can someone listen in or take over a live call?',
     answer:
-      'Yes. Through the Recovra Operations Console, recovery supervisors have real-time visibility into active calls, complete with streaming transcripts, sentiment metrics, and audio visualizers. Supervisors can choose to silently monitor, whisper coaching cues into the session, or take over the call with a single click.',
+      'No. The transcript is written when the call ends. There is no live listen-in, whisper, or takeover, and sentiment on the call record stays NEUTRAL because the worker does not classify tone.',
   },
   {
-    question: 'How does Recovra integrate with our existing billing and CRM systems?',
+    question: 'How do accounts get into the workspace?',
     answer:
-      'Recovra features native connectors for leading financial platforms including Stripe, QuickBooks, Xero, Salesforce, and custom REST API/webhook endpoints. You can ingest delinquent accounts via automated scheduled API sync or upload encrypted CSV files. When payments or promises-to-pay occur, your ledger updates in real time.',
+      'Add them in the app, or POST them to the inbound webhook for that workspace. The secret is accepted as a bearer token, x-webhook-secret, or x-api-key, and one request can include up to 100 records. There is no Stripe, QuickBooks, Xero, or Salesforce sync.',
   },
   {
-    question: 'What happens when a debtor requests a settlement or claims financial hardship?',
+    question: 'What happens when someone asks for a discount, a plan, or reports hardship?',
     answer:
-      'Settlement negotiation boundaries are configured by your risk team (e.g., maximum 15% discount for same-day settlement, or structured 3-month split installments). If a borrower mentions an emergency or financial hardship, the agent is programmed to handle it with empathy and automatically flag a 30-day temporary hold for internal review.',
+      'A discount tool quotes an amount at or below that account’s maximum percent and does not mark the account settled. An installment plan is saved only for 1 to 12 months when the payments match the balance within one cent. A promise is saved only when the amount is within the balance and the date is not in the past. Hardship or a dispute is stored as a flag for review. None of these send a payment link or apply an automatic hold.',
   },
   {
-    question: 'How fast can our team go live with Recovra?',
+    question: 'How do we place a call?',
     answer:
-      'Most mid-market lending and SaaS teams are fully integrated within 3 business days. Telephony SIP trunks and inbound/outbound caller IDs can be provisioned in minutes, and our compliance templates come pre-configured out of the box.',
+      'Run the CRM and the voice worker, then configure LiveKit and a SIP trunk yourself. This app does not provision a phone number, and it does not promise a go-live time.',
   },
 ];
 
 export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
-  const toggle = (idx: number) => {
-    setOpenIndex(openIndex === idx ? null : idx);
-  };
-
   return (
-    <section id="faq" className="py-24 px-6 md:px-12 bg-white dark:bg-[#09090b] border-t border-zinc-200 dark:border-zinc-800/80">
-      <div className="max-w-4xl mx-auto space-y-10">
-        <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-            <HelpCircle className="w-3.5 h-3.5 text-zinc-900 dark:text-zinc-100" />
-            <span>Frequently Asked Questions</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-            Everything you need to know about Recovra.
-          </h2>
-          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-lg mx-auto leading-relaxed">
-            Detailed answers on compliance, voice technology, integration workflows, and risk guardrails.
-          </p>
-        </div>
+    <section id="faq" className="landing-wrap pb-8">
+      <div className="max-w-2xl">
+        <p className="landing-kicker">Frequently asked questions</p>
+        <h2 className="mt-3 text-4xl leading-tight">What the workspace does, in plain terms.</h2>
+        <p className="landing-muted mt-4 text-sm leading-relaxed">
+          Answers match the voice prompt, the four call tools, and the account webhook.
+        </p>
+      </div>
 
-        <div className="space-y-3">
-          {FAQS.map((faq, idx) => {
-            const isOpen = openIndex === idx;
-            return (
-              <div
-                key={faq.question}
-                className="rounded-2xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/60 dark:bg-zinc-900/30 overflow-hidden transition-colors"
+      <div className="mt-8 border-t border-[var(--line)]">
+        {FAQS.map((faq, index) => {
+          const isOpen = openIndex === index;
+          return (
+            <div key={faq.question} className="border-b border-[var(--line)]">
+              <button
+                type="button"
+                onClick={() => setOpenIndex(isOpen ? null : index)}
+                className="flex w-full items-start justify-between gap-6 py-5 text-left"
+                aria-expanded={isOpen}
               >
-                <button
-                  onClick={() => toggle(idx)}
-                  className="w-full p-5 sm:p-6 text-left flex items-center justify-between gap-4 cursor-pointer select-none"
-                >
-                  <span className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-white">
-                    {faq.question}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-zinc-500 transition-transform duration-200 shrink-0 ${
-                      isOpen ? 'rotate-180 text-zinc-900 dark:text-white' : ''
-                    }`}
-                  />
-                </button>
-                {isOpen && (
-                  <div className="px-5 sm:px-6 pb-6 pt-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed border-t border-zinc-200/50 dark:border-zinc-800/50">
-                    {faq.answer}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                <span className="serif text-xl sm:text-2xl">{faq.question}</span>
+                <span className="mt-1 text-sm text-[var(--muted)]" aria-hidden="true">{isOpen ? '–' : '+'}</span>
+              </button>
+              {isOpen && <p className="landing-muted max-w-3xl pb-5 text-sm leading-relaxed">{faq.answer}</p>}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

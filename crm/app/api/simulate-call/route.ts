@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     const companyName = settings.companyName || settings.brandName || 'Recovra';
 
     if (!history || history.length === 0) {
-      agentResponse = `Hello ${resolvedDebtorName || 'there'}, this is Sarah calling from ${companyName} regarding your ${resolvedCreditor || 'account'}. How are you doing today?`;
+      agentResponse = `Hello, this is an automated assistant for ${companyName}. This is an attempt to collect a debt. Am I speaking with ${resolvedDebtorName || 'the account holder'}?`;
     } else if (lower.includes('why') || lower.includes('who is this') || lower.includes('what is this regarding')) {
       agentResponse = `Please note this is an attempt to collect a debt and any information obtained will be used for that purpose. We are calling regarding your past-due balance of $${resolvedBalance.toLocaleString()} with ${resolvedCreditor}. We're reaching out to help find a manageable solution to bring this current.`;
       sentiment = 'neutral';

@@ -89,16 +89,15 @@ export async function POST(req: NextRequest) {
 
     const dispatch = await agentDispatchClient.createDispatch(roomName, agentName, { metadata });
 
-    const callNote = {
-      id: `n-${Date.now()}`,
-      text: `Autonomous collection call dispatched to ${formattedPhone} on due balance of $${balanceLabel}.`,
-      date: new Date().toISOString().split('T')[0],
-      author: 'AI Voice Engine',
-    };
+    await db.addNote(
+      account.id,
+      `Autonomous collection call dispatched to ${formattedPhone} on due balance of $${balanceLabel}.`,
+      'AI Voice Engine',
+      userId
+    );
     const updatedAccount = await db.updateAccount(
       account.id,
       {
-        notes: [callNote, ...(account.notes || [])],
         lastContactDate: new Date().toISOString().split('T')[0],
       },
       userId
@@ -114,8 +113,8 @@ export async function POST(req: NextRequest) {
       status: 'IN_PROGRESS',
       disposition: 'CALL_BACK',
       sentiment: 'NEUTRAL',
-      complianceScore: 100,
-      miniMirandaPassed: true,
+      complianceScore: 0,
+      miniMirandaPassed: false,
       transcript: [],
       summary: `room:${roomName} Autonomous collection call dispatched on due balance of $${balanceLabel}.`,
     };

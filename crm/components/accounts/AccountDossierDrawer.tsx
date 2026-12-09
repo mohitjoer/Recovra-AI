@@ -146,7 +146,7 @@ export function AccountDossierDrawer({
       pollTimerRef.current = setInterval(async () => {
         try {
           const statusRes = await fetch(
-            `/api/calls/dispatch/status?roomName=${encodeURIComponent(roomName)}`
+            `/api/calls/dispatch/status?roomName=${encodeURIComponent(roomName)}&accountId=${encodeURIComponent(account.id)}`
           );
           if (!statusRes.ok) return;
           const statusData = await statusRes.json();

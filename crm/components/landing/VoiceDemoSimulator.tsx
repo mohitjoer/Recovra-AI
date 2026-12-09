@@ -2,93 +2,83 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, Activity, ShieldCheck, PhoneCall } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 const SCENARIOS = {
   ptp: {
-    label: 'Promise to Pay (PTP)',
-    description: 'Borrower agrees to pay on their next direct deposit date.',
-    outcome: 'Ledger: $300.00 Scheduled PTP Logged',
-    disposition: 'PTP_COMMITTED',
+    label: 'Promise to pay',
+    description: 'Example script. A promise is saved only when the amount is within the balance and the date is not in the past.',
+    outcome: 'Saved only if the promise tool succeeds',
+    disposition: 'PROMISE_IF_SAVED',
     messages: [
       {
         id: '1',
         speaker: 'agent',
-        text: 'Hello, this is Sarah with account services regarding your outstanding balance of $1,450.00. How can we work together to bring this account current today?',
+        text: 'Hello, this is an automated assistant calling from {company name}. Am I speaking with {name on the account}?',
       },
       {
         id: '2',
         speaker: 'borrower',
-        text: 'I cannot clear the whole amount right now, but I can pay $300 this Friday when my direct deposit clears.',
+        text: 'Yes. I can pay $300 this Friday.',
       },
       {
         id: '3',
         speaker: 'agent',
-        text: 'Understood. I have recorded a $300.00 Promise to Pay for this Friday. A secure SMS confirmation link has been sent to your mobile phone.',
+        text: 'Thank you, {name on the account}. This is an automated assistant for {company name}. This is an attempt to collect a debt and any information obtained will be used for that purpose. If you confirm $300 on Friday, I can save that promise. I will only say it is scheduled if the save succeeds.',
       },
     ],
   },
   discount: {
-    label: 'Settlement Discount',
-    description: 'Borrower requests a lump-sum payoff discount within CFO-approved bounds.',
-    outcome: 'Ledger: $1,160.00 (-20% Settled Payoff Authorized)',
-    disposition: 'SETTLEMENT_AUTHORIZED',
+    label: 'Discount quote',
+    description: 'Example script. The tool returns a quote at or below the account cap. It does not mark the account settled.',
+    outcome: 'Quote only. The account is not settled.',
+    disposition: 'QUOTE_ONLY',
     messages: [
       {
         id: '4',
         speaker: 'borrower',
-        text: 'Is there any discount available if I pay off the entire balance in full today?',
+        text: 'Is there a discount if I pay the balance today?',
       },
       {
         id: '5',
         speaker: 'agent',
-        text: 'Under our same-day payoff policy, I can authorize a 20% settlement discount, reducing your total balance from $1,450.00 to $1,160.00.',
-      },
-      {
-        id: '6',
-        speaker: 'borrower',
-        text: 'That works for me. Please text me the secure payment link.',
-      },
-      {
-        id: '7',
-        speaker: 'agent',
-        text: 'The payment link has been dispatched via SMS. Once processed, your account will be marked as settled in full.',
+        text: 'I can quote a discount up to the maximum on this account. The quote is not a booked settlement, and I cannot send a payment link.',
       },
     ],
   },
   hardship: {
-    label: 'Hardship Hold',
-    description: 'Borrower states an emergency; agent empathy activates temporary hold.',
-    outcome: 'Ledger: 30-Day Hardship Hold Placed & Compliance Flagged',
-    disposition: 'HARDSHIP_SUSPENDED',
+    label: 'Hardship flag',
+    description: 'Example script. Hardship is stored as a flag for review. The tool does not apply a hold.',
+    outcome: 'Account flagged for review',
+    disposition: 'FLAGGED_FOR_REVIEW',
     messages: [
       {
         id: '8',
         speaker: 'borrower',
-        text: 'I recently had a medical emergency and have zero income this month.',
+        text: 'I had a medical emergency and have no income this month.',
       },
       {
         id: '9',
         speaker: 'agent',
-        text: 'I understand, and I appreciate you letting us know. I have placed an immediate 30-day hardship hold on your account to pause follow-ups while your case is reviewed.',
+        text: 'I can flag this account for review. I cannot place a hold or stop other outreach from this call.',
       },
     ],
   },
   dispute: {
-    label: 'Debt Verification',
-    description: 'Borrower questions debt validity; FDCPA validation process triggered.',
-    outcome: 'Ledger: Verification Dispatched & Outreach Paused',
-    disposition: 'DISPUTE_VERIFICATION_PENDING',
+    label: 'Dispute flag',
+    description: 'Example script. A dispute is stored as a flag for review. The tool does not mail a letter.',
+    outcome: 'Account flagged for review',
+    disposition: 'FLAGGED_FOR_REVIEW',
     messages: [
       {
         id: '10',
         speaker: 'borrower',
-        text: 'I do not recognize this charge and want written verification of this debt.',
+        text: 'I do not recognize this charge and I want it reviewed.',
       },
       {
         id: '11',
         speaker: 'agent',
-        text: 'Under FDCPA guidelines, you have the right to debt verification. I have flagged your account, paused outreach, and dispatched formal verification documentation to your address on file.',
+        text: 'I can flag the account as a dispute for review. I cannot mail a verification letter from this call.',
       },
     ],
   },
@@ -101,99 +91,67 @@ export function VoiceDemoSimulator() {
   const current = SCENARIOS[active];
 
   return (
-    <section id="simulator" className="py-24 px-6 md:px-12 bg-zinc-50 dark:bg-[#0c0c0e] border-t border-zinc-200 dark:border-zinc-800/80">
-      <div className="max-w-5xl mx-auto space-y-10">
-        <div className="max-w-2xl space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono">
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>Interactive Voice Simulator</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-semibold text-zinc-900 dark:text-white tracking-tight">
-            Inspect autonomous negotiations in real time.
-          </h2>
-          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-            Select a scenario below to test how Recovra’s conversational state engine navigates different collection scenarios while maintaining compliance.
+    <section id="simulator" className="border-y border-[var(--line)] bg-[var(--sheet)]">
+      <div className="landing-wrap py-20">
+        <div className="max-w-2xl">
+          <p className="landing-kicker">Example scripts</p>
+          <h2 className="mt-3 text-4xl sm:text-5xl">Sample lines, matched to the tools.</h2>
+          <p className="landing-muted mt-4 text-sm leading-relaxed sm:text-base">
+            These are written examples. They are not a live call, and selecting one does not dial anyone.
           </p>
         </div>
 
-        {/* Scenario Selection Tabs */}
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(SCENARIOS) as Key[]).map((k) => (
-            <button
-              key={k}
-              onClick={() => setActive(k)}
-              className={`px-4 py-2 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                active === k
-                  ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-xs'
-                  : 'bg-white dark:bg-zinc-900/60 hover:bg-zinc-100 dark:hover:bg-zinc-850 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800'
-              }`}
-            >
-              {SCENARIOS[k].label}
-            </button>
-          ))}
-        </div>
-
-        {/* Interactive Dialogue Card */}
-        <div className="rounded-2xl bg-white dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800/80 overflow-hidden shadow-sm">
-          {/* Header Bar */}
-          <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/80 dark:bg-zinc-950/80 flex items-center justify-between text-xs font-mono">
-            <div className="flex items-center gap-2 text-zinc-800 dark:text-zinc-200 text-[11px] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>SIMULATED VOICE SESSION &bull; {current.label.toUpperCase()}</span>
-            </div>
-            <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-[11px]">
-              <Activity className="w-3.5 h-3.5 text-zinc-500" />
-              <span>240ms Turn Latency</span>
-            </div>
-          </div>
-
-          {/* Messages Area */}
-          <div className="p-6 space-y-4">
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono italic pb-2 border-b border-zinc-100 dark:border-zinc-800/50">
-              {current.description}
-            </p>
-
-            {current.messages.map((m) => {
-              const isAgent = m.speaker === 'agent';
+        <div className="mt-10 grid gap-8 lg:grid-cols-12">
+          <div className="flex flex-col gap-2 lg:col-span-4" role="tablist" aria-label="Example scripts">
+            {(Object.keys(SCENARIOS) as Key[]).map((key) => {
+              const selected = active === key;
               return (
-                <div
-                  key={m.id}
-                  className={`flex flex-col ${isAgent ? 'items-start' : 'items-end'} space-y-1`}
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActive(key)}
+                  className={`rounded-2xl border px-4 py-3 text-left transition-colors ${
+                    selected
+                      ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]'
+                      : 'border-[var(--line)] bg-transparent text-[var(--ink)] hover:bg-[var(--accent-soft)]'
+                  }`}
                 >
-                  <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-wide">
-                    {isAgent ? 'Recovra Voice Agent' : 'Account Holder (Borrower)'}
+                  <span className="block text-sm font-semibold">{SCENARIOS[key].label}</span>
+                  <span className={`mt-1 block text-xs leading-relaxed ${selected ? 'text-[color-mix(in_srgb,var(--paper)_75%,transparent)]' : 'landing-muted'}`}>
+                    {SCENARIOS[key].description}
                   </span>
-                  <div
-                    className={`p-3.5 rounded-2xl text-xs max-w-[85%] leading-relaxed ${
-                      isAgent
-                        ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-tl-xs'
-                        : 'bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-850 rounded-tr-xs shadow-xs'
-                    }`}
-                  >
-                    {m.text}
-                  </div>
-                </div>
+                </button>
               );
             })}
           </div>
 
-          {/* Outcome Footer */}
-          <div className="px-5 py-3.5 border-t border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/80 dark:bg-zinc-950/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-zinc-800 dark:text-zinc-200 text-xs font-mono">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="font-semibold">{current.outcome}</span>
+          <div className="landing-sheet bg-[var(--paper)] lg:col-span-8" role="tabpanel">
+            <div className="flex items-center justify-between border-b border-[var(--line)] px-5 py-4 text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
+              <span>Example script · {current.label}</span>
+              <span>Not a live call</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                {current.disposition}
-              </span>
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white text-xs transition-colors ml-2"
-              >
-                <span>Console</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+            <div className="space-y-5 px-5 py-6">
+              {current.messages.map((message) => {
+                const isAgent = message.speaker === 'agent';
+                return (
+                  <div key={message.id} className={isAgent ? '' : 'border-l-2 border-[var(--accent)] pl-4'}>
+                    <p className="landing-kicker">{isAgent ? 'Automated assistant' : 'Account holder'}</p>
+                    <p className="mt-1 text-sm leading-relaxed">{message.text}</p>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex flex-col gap-3 border-t border-[var(--line)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm font-semibold">{current.outcome}</p>
+              <div className="flex items-center gap-4">
+                <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--muted)]">{current.disposition}</span>
+                <Link href="/auth/sign-up" className="inline-flex items-center gap-1 text-sm font-semibold">
+                  Create a workspace
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
           </div>
         </div>

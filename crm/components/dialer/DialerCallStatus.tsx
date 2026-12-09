@@ -18,6 +18,7 @@ export function DialerCallStatus({ selectedAccount, session }: DialerCallStatusP
   const [phoneNumber, setPhoneNumber] = useState(selectedAccount?.phone || '');
   const [phoneState, setPhoneState] = useState<PhoneCallState>('IDLE');
   const activeRoomRef = useRef<string | null>(null);
+  const activeAccountRef = useRef<string | null>(null);
   const [phoneDuration, setPhoneDuration] = useState(0);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [isHangingUp, setIsHangingUp] = useState(false);
@@ -50,6 +51,7 @@ export function DialerCallStatus({ selectedAccount, session }: DialerCallStatusP
       durationTimerRef.current = null;
     }
     activeRoomRef.current = null;
+    activeAccountRef.current = null;
     setIsHangingUp(false);
     if (clearMessageDelay) {
       setPhoneState('ENDED');
@@ -65,6 +67,8 @@ export function DialerCallStatus({ selectedAccount, session }: DialerCallStatusP
 
   const handleDialPhone = async () => {
     if (!selectedAccount || !phoneNumber.trim()) return;
+    const accountId = selectedAccount.id;
+    activeAccountRef.current = accountId;
     setPhoneError(null);
     setPhoneState('DIALING');
     setPhoneDuration(0);
@@ -92,18 +96,20 @@ export function DialerCallStatus({ selectedAccount, session }: DialerCallStatusP
       // Start polling status
       pollTimerRef.current = setInterval(async () => {
         try {
-          const statusRes = await fetch(`/api/calls/dispatch/status?roomName=${encodeURIComponent(roomName)}`);
+          const statusRes = await fetch(
+            `/api/calls/dispatch/status?roomName=${encodeURIComponent(roomName)}&accountId=${encodeURIComponent(accountId)}`
+          );
           if (!statusRes.ok) return;
           const statusData = await statusRes.json();
-          if (statusData.state) {
-            setPhoneState(statusData.state);
-            if (statusData.state === 'CONNECTED') {
+          if (statusData.status) {
+            setPhoneState(statusData.status);
+            if (statusData.status === 'CONNECTED') {
               if (!durationTimerRef.current) {
                 durationTimerRef.current = setInterval(() => {
                   setPhoneDuration((d) => d + 1);
                 }, 1000);
               }
-            } else if (statusData.state === 'ENDED') {
+            } else if (statusData.status === 'ENDED') {
               stopPhoneCall(true);
             }
           }
@@ -127,7 +133,7 @@ export function DialerCallStatus({ selectedAccount, session }: DialerCallStatusP
       await fetch('/api/calls/dispatch/hangup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomName: activeRoomRef.current }),
+        body: JSON.stringify({ roomName: activeRoomRef.current, accountId: activeAccountRef.current }),
       });
     } catch {}
     stopPhoneCall(true);

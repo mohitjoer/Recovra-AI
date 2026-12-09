@@ -1,70 +1,45 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, Clock, Lock, FileText, type LucideIcon, Scale } from 'lucide-react';
 
-interface CompliancePillar {
-  title: string;
-  desc: string;
-  icon: LucideIcon;
-}
-
-const COMPLIANCE_PILLARS: CompliancePillar[] = [
+const PILLARS = [
   {
-    title: 'Statutory Mini-Miranda Disclosures',
-    desc: 'The agent identifies itself and delivers mandatory debt collection disclosures before any balance or account details are shared.',
-    icon: ShieldCheck,
+    title: 'Disclosure is an instruction',
+    desc: 'After the person confirms their name, the prompt tells the assistant to say it is automated and that the call is an attempt to collect a debt. The call record marks that line present only if the transcript contains that phrase.',
   },
   {
-    title: 'TCPA Calling Window Guardrails',
-    desc: 'Outbound telephony calls are strictly constrained to 8:00 AM – 9:00 PM in the debtor’s local time zone, automatically accounting for Daylight Savings.',
-    icon: Clock,
+    title: 'Retries you configure',
+    desc: 'The queue waits for your reattempt interval and stops after your max attempts. It does not look up a local time zone or block calls outside 8:00 AM to 9:00 PM.',
   },
   {
-    title: 'Cease & Desist / Hardship Freezes',
-    desc: 'Any verbal revocation of consent or hardship declaration instantly pauses outreach across all channels and routes the account for supervisor review.',
-    icon: Lock,
+    title: 'Hardship and dispute are flags',
+    desc: 'The tool stores a category and a note for review. It does not freeze dialing, apply a 30-day hold, or mail a validation letter.',
   },
   {
-    title: 'Cryptographic Audit Trail & Transcripts',
-    desc: 'Every call session, full audio transcript, and promise-to-pay commitment is timestamped and preserved for legal compliance audits.',
-    icon: FileText,
+    title: 'Transcript at the end of the call',
+    desc: 'The transcript is saved when the call ends. It is not a cryptographic audit log, and sentiment on the record stays NEUTRAL because nothing classifies it.',
   },
 ];
 
 export function ComplianceSection() {
   return (
-    <section id="compliance" className="py-24 px-6 md:px-12 bg-white dark:bg-[#09090b] border-t border-zinc-200 dark:border-zinc-800/80">
-      <div className="max-w-5xl mx-auto space-y-12">
-        <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-            <Scale className="w-3.5 h-3.5 text-zinc-900 dark:text-zinc-100" />
-            <span>Governance &amp; Regulatory Defense</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-semibold text-zinc-900 dark:text-white tracking-tight leading-tight">
-            Compliance built directly into the voice agent runtime.
-          </h2>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-            Financial recovery is heavily regulated. Recovra enforces FDCPA, TCPA, and CFPB Reg F guidelines directly inside the execution loop rather than relying on retrospective audits.
+    <section id="compliance" className="border-y border-[var(--line)] bg-[var(--sheet)]">
+      <div className="landing-wrap py-20">
+        <div className="max-w-3xl">
+          <p className="landing-kicker">Calling rules in the software</p>
+          <h2 className="mt-3 text-4xl leading-tight">The prompt asks for a disclosure. It does not certify the call.</h2>
+          <p className="landing-muted mt-4 text-sm leading-relaxed">
+            Review your own calling program before you dial. This workspace does not enforce FDCPA, TCPA, or Regulation F, and it does not replace that review.
           </p>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {COMPLIANCE_PILLARS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.title}
-                className="p-6 rounded-2xl bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-200 dark:border-zinc-800/80 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors space-y-3 shadow-xs"
-              >
-                <div className="w-8 h-8 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center">
-                  <Icon className="w-4 h-4" />
-                </div>
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-white tracking-tight">{item.title}</h3>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">{item.desc}</p>
-              </div>
-            );
-          })}
+        <div className="mt-10 grid gap-px overflow-hidden rounded-3xl border border-[var(--line)] bg-[var(--line)] sm:grid-cols-2">
+          {PILLARS.map((item, index) => (
+            <article key={item.title} className="bg-[var(--paper)] p-6">
+              <p className="serif text-3xl text-[var(--accent)]">0{index + 1}</p>
+              <h3 className="mt-3 text-2xl">{item.title}</h3>
+              <p className="landing-muted mt-2 text-sm leading-relaxed">{item.desc}</p>
+            </article>
+          ))}
         </div>
       </div>
     </section>

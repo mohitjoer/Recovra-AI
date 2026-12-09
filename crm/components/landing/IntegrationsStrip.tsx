@@ -1,87 +1,44 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, Zap, Lock, RefreshCw } from 'lucide-react';
 
-const INTEGRATIONS = [
-  { name: 'Stripe', category: 'Billing & Invoicing' },
-  { name: 'Twilio', category: 'Telephony & SIP' },
-  { name: 'QuickBooks', category: 'Accounting Ledger' },
-  { name: 'Salesforce', category: 'CRM & Records' },
-  { name: 'Plaid', category: 'Bank Verification' },
-  { name: 'HubSpot', category: 'Contact Pipelines' },
+const CONNECTIONS = [
+  { name: 'In-app accounts', category: 'Add them yourself' },
+  { name: 'Inbound webhook', category: 'Up to 100 per request' },
+  { name: 'LiveKit voice', category: 'The call worker' },
+  { name: 'Your SIP trunk', category: 'You configure it' },
+  { name: 'Saved promises', category: 'On the account' },
+  { name: 'Call transcript', category: 'Written when the call ends' },
 ];
 
-const PLATFORM_SPECS = [
-  {
-    label: 'Low-Latency Voice Engine',
-    desc: 'Sub-250ms conversational turn pacing for natural dialogue',
-    icon: Zap,
-  },
-  {
-    label: 'Regulatory Guardrails',
-    desc: 'Hardcoded FDCPA Mini-Miranda disclosures & TCPA calling hours',
-    icon: ShieldCheck,
-  },
-  {
-    label: 'Financial Ledger Sync',
-    desc: 'Real-time reconciliation of promises to pay and settled balances',
-    icon: RefreshCw,
-  },
-  {
-    label: 'Enterprise Security',
-    desc: 'End-to-end encrypted voice audio and cryptographic audit logs',
-    icon: Lock,
-  },
+const SPECS = [
+  { label: 'Voice worker', desc: 'A LiveKit agent speaks from the built-in prompt. You can append operator notes, kept to 2,000 characters.' },
+  { label: 'Disclosure in the prompt', desc: 'It identifies as an automated assistant, confirms the name, then says the call is an attempt to collect a debt.' },
+  { label: 'What gets saved', desc: 'A promise, an installment plan that covers the balance in 1–12 months, or a review flag. A discount is a quote only.' },
+  { label: 'After the call', desc: 'The transcript is stored when the call ends. There is no live listen-in, whisper, or takeover.' },
 ];
 
 export function IntegrationsStrip() {
   return (
-    <section className="py-14 border-y border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-950/40">
-      <div className="max-w-6xl mx-auto px-6 md:px-12 space-y-12">
-        {/* Real Ecosystem Integrations Strip */}
-        <div className="space-y-4 text-center">
-          <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
-            Engineered to connect with your financial and telephony stack
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 items-center justify-items-center">
-            {INTEGRATIONS.map((item) => (
-              <div
-                key={item.name}
-                className="flex flex-col items-center justify-center p-3 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/60 w-full h-16 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors shadow-xs"
-              >
-                <span className="font-semibold text-xs tracking-tight text-zinc-900 dark:text-zinc-100">
-                  {item.name}
-                </span>
-                <span className="text-[9px] font-mono text-zinc-500 dark:text-zinc-400">
-                  {item.category}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Verifiable Platform Specifications */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-4 border-t border-zinc-200/60 dark:border-zinc-800/60">
-          {PLATFORM_SPECS.map((spec) => {
-            const Icon = spec.icon;
-            return (
-              <div key={spec.label} className="space-y-2">
-                <div className="flex items-center gap-2 text-zinc-900 dark:text-zinc-100">
-                  <div className="w-6 h-6 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center">
-                    <Icon className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
-                  </div>
-                  <span className="font-semibold text-xs tracking-tight">
-                    {spec.label}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  {spec.desc}
-                </p>
-              </div>
-            );
-          })}
-        </div>
+    <section className="mt-16 border-y border-[var(--line)] bg-[var(--sheet)]">
+      <div className="landing-wrap py-12">
+        <p className="landing-kicker">Connections that exist in this app</p>
+        <ul className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3 lg:grid-cols-6">
+          {CONNECTIONS.map((item) => (
+            <li key={item.name} className="border-t border-[var(--accent)] pt-3">
+              <p className="text-sm font-semibold">{item.name}</p>
+              <p className="landing-muted mt-1 text-xs">{item.category}</p>
+            </li>
+          ))}
+        </ul>
+        <dl className="mt-10 grid gap-6 border-t border-[var(--line)] pt-8 sm:grid-cols-2 lg:grid-cols-4">
+          {SPECS.map((spec) => (
+            <div key={spec.label}>
+              <dt className="text-sm font-semibold">{spec.label}</dt>
+              <dd className="landing-muted mt-2 text-sm leading-relaxed">{spec.desc}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );

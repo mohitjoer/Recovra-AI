@@ -14,7 +14,7 @@ const ACCOUNT_STATUSES: readonly AccountStatus[] = [
   'UNREACHABLE',
 ];
 
-const DPD_BUCKETS: readonly DpdBucket[] = ['30_DPD', '60_DPD', '90_DPD', '120_PLUS_CHARGE_OFF'];
+const DPD_BUCKETS: readonly DpdBucket[] = ['CURRENT', '30_DPD', '60_DPD', '90_DPD', '120_PLUS_CHARGE_OFF'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -50,7 +50,8 @@ function bucketForDays(daysPastDue: number): DpdBucket {
   if (daysPastDue >= 120) return '120_PLUS_CHARGE_OFF';
   if (daysPastDue >= 90) return '90_DPD';
   if (daysPastDue >= 60) return '60_DPD';
-  return '30_DPD';
+  if (daysPastDue >= 30) return '30_DPD';
+  return 'CURRENT';
 }
 
 function clampDiscount(value: unknown): number {
