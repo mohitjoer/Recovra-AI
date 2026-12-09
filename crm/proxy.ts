@@ -1,33 +1,48 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+const PUBLIC_ASSET_EXTENSIONS = new Set([
+  'ico',
+  'png',
+  'jpg',
+  'jpeg',
+  'svg',
+  'webp',
+  'gif',
+  'txt',
+  'xml',
+  'webmanifest',
+]);
+
+function isPublicAsset(pathname: string): boolean {
+  const segment = pathname.split('/').pop() ?? '';
+  const dot = segment.lastIndexOf('.');
+  if (dot <= 0 || dot === segment.length - 1) return false;
+  return PUBLIC_ASSET_EXTENSIONS.has(segment.slice(dot + 1).toLowerCase());
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Allowed public routes without authentication:
-  // - Landing page ('/')
-  // - Authentication pages ('/auth/*')
-  // - Internal Next.js static / images / icons
-  // - Public API endpoints like auth ('/api/auth/*')
+  // Reachable without a browser session cookie. /api stays open for the voice
+  // worker's bearer key and for webhooks that use their own secret.
   const isPublicRoute =
     pathname === '/' ||
     pathname.startsWith('/auth') ||
     pathname.startsWith('/api') ||
     pathname.startsWith('/_next') ||
-    pathname.includes('.');
+    isPublicAsset(pathname);
 
-  // Retrieve session token from Better Auth cookie
-  const sessionToken =
+  // Cookie presence is only a UX redirect hint. It is not authentication.
+  const hasSessionCookie = Boolean(
     request.cookies.get('better-auth.session_token')?.value ||
-    request.cookies.get('__Secure-better-auth.session_token')?.value;
+      request.cookies.get('__Secure-better-auth.session_token')?.value,
+  );
 
-  // If user is already authenticated and visits /auth/sign-in or /auth/sign-up,
-  // redirect them directly to the dashboard
-  if (pathname.startsWith('/auth') && sessionToken) {
+  if (pathname.startsWith('/auth') && hasSessionCookie) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
-  // If route is protected and no session token exists, redirect to sign-in
-  if (!isPublicRoute && !sessionToken) {
+  if (!isPublicRoute && !hasSessionCookie) {
     const signInUrl = new URL('/auth/sign-in', request.url);
     signInUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(signInUrl);
