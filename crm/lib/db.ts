@@ -3,6 +3,7 @@ import { getDb } from './mongodb';
 import { DebtorDocument } from './mongo';
 import {
   Account,
+  DpdBucket,
   CallRecord,
   Campaign,
   Note,
@@ -71,11 +72,9 @@ function daysPastDueFromPayload(client: InboundClientPayload): number {
   return 0;
 }
 
-// CURRENT is the pre-due / current bucket (<30 DPD) from the aging report.
-// 30_DPD / 60_DPD / 90_DPD / 120_PLUS_DPD are the ids already used in this file,
-// and 30_DPD applies only once daysPastDue is actually in that range.
-function bucketForDaysPastDue(daysPastDue: number): string {
-  if (daysPastDue >= 120) return '120_PLUS_DPD';
+// CURRENT is pre-due / current (under 30 DPD). 30_DPD starts at day 30.
+function bucketForDaysPastDue(daysPastDue: number): DpdBucket {
+  if (daysPastDue >= 120) return '120_PLUS_CHARGE_OFF';
   if (daysPastDue >= 90) return '90_DPD';
   if (daysPastDue >= 60) return '60_DPD';
   if (daysPastDue >= 30) return '30_DPD';
@@ -459,7 +458,7 @@ export const db = {
       { id: '30_DPD', label: '30 DPD (Early Delinquency)', color: 'bg-zinc-200' },
       { id: '60_DPD', label: '60 DPD (Mid-Stage)', color: 'bg-zinc-400' },
       { id: '90_DPD', label: '90 DPD (Late-Stage)', color: 'bg-zinc-500' },
-      { id: '120_PLUS_DPD', label: '120+ DPD (Pre-Chargeoff)', color: 'bg-zinc-600' },
+      { id: '120_PLUS_CHARGE_OFF', label: '120+ DPD (Pre-Chargeoff)', color: 'bg-zinc-600' },
     ];
 
     const maxBucketTotal = Math.max(
@@ -986,7 +985,7 @@ export const db = {
         originalBalance: totalBalance > 0 ? totalBalance : overdueAmount,
         currentBalance: overdueAmount > 0 ? overdueAmount : totalBalance,
         daysPastDue,
-        bucket: bucketForDaysPastDue(daysPastDue) as Account['bucket'],
+        bucket: bucketForDaysPastDue(daysPastDue),
         status: 'ACTIVE',
         riskScore: overdueAmount > 1000 ? 75 : 45,
         maxDiscountPercent: 20,

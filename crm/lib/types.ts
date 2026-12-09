@@ -1,4 +1,4 @@
-export type DpdBucket = '30_DPD' | '60_DPD' | '90_DPD' | '120_PLUS_CHARGE_OFF';
+export type DpdBucket = 'CURRENT' | '30_DPD' | '60_DPD' | '90_DPD' | '120_PLUS_CHARGE_OFF';
 
 export type AccountStatus =
   | 'ACTIVE'
