@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 import uuid
 from datetime import date, datetime, timezone
@@ -44,13 +45,30 @@ CRM_API_BASE = os.getenv(
     "CRM_API_BASE", os.getenv("CRM_API_BASE_URL", "http://localhost:3000/api")
 ).rstrip("/")
 
-# Disposition mapped from tool function names used during the call
+# Disposition mapped from CRM writes that actually succeeded.
+# Quoting a discount is not a booked settlement and must not resolve the retry queue.
 _TOOL_DISPOSITION_MAP = {
     "record_promise_to_pay": "PROMISE_TO_PAY",
-    "calculate_settlement_discount": "SETTLEMENT_OFFERED",
     "setup_installment_plan": "PAYMENT_PLAN",
     "log_dispute_or_hardship": "DISPUTE_RAISED",
 }
+
+_MINI_MIRANDA_PHRASE = "attempt to collect a debt"
+_OPERATOR_NOTES_LIMIT = 2000
+_PROMPT_PLACEHOLDERS = (
+    "current_date",
+    "current_time",
+    "account_id",
+    "debtor_name",
+    "company_name",
+    "original_creditor",
+    "outstanding_balance",
+    "days_past_due",
+    "max_discount_percent",
+)
+_PROMPT_PLACEHOLDER_RE = re.compile(r"\{(" + "|".join(_PROMPT_PLACEHOLDERS) + r")\}")
+_GREETING_PLACEHOLDER_RE = re.compile(r"\{(debtor_name|company_name)\}")
+_GREETING_PLACEHOLDER_NAMES = frozenset({"debtor_name", "company_name"})
 
 
 class CallLogger:
@@ -124,6 +142,15 @@ class CallLogger:
                 return _TOOL_DISPOSITION_MAP[tool_name]
         return "CALL_BACK"
 
+    def _mini_miranda_passed(self) -> bool:
+        """True only when an agent line spoke the disclosure. This is not a model score."""
+        for entry in self.transcript:
+            if str(entry.get("speaker", "")).lower() != "agent":
+                continue
+            if _MINI_MIRANDA_PHRASE in str(entry.get("text", "")).lower():
+                return True
+        return False
+
     async def flush(self) -> None:
         """POST the full call record to the CRM API."""
         if getattr(self.account, "accountId", "") == "ACC-CONSOLE-001":
@@ -131,6 +158,7 @@ class CallLogger:
             return
         duration = int(time.time() - self.start_time.timestamp())
         disposition = self._determine_disposition()
+        disclosed = self._mini_miranda_passed()
 
         payload = {
             "accountId": self.account.accountId,
@@ -139,9 +167,10 @@ class CallLogger:
             "durationSeconds": max(duration, 1),
             "status": self.call_status,
             "disposition": disposition,
+            # NEUTRAL means this worker did not classify emotion. It is not a measured score.
             "sentiment": "NEUTRAL",
-            "complianceScore": 98,
-            "miniMirandaPassed": True,
+            "complianceScore": 100 if disclosed else 0,
+            "miniMirandaPassed": disclosed,
             "transcript": self.transcript,
             "summary": f"Voice resolution session with {self.account.debtorName} for account {self.account.accountId}. Disposition: {disposition.replace('_', ' ').title()}.",
             "amountPromised": self.amount_promised,
@@ -197,56 +226,85 @@ class CallContext(BaseModel):
     greetingTemplate: str | None = None
 
 
+def _fill_known_placeholders(template: str, values: dict[str, str]) -> str:
+    """Replace known {placeholders} once. Inserted values are plain text and are not scanned again."""
+    return _PROMPT_PLACEHOLDER_RE.sub(lambda match: values[match.group(1)], template)
+
+
+def _greeting_placeholder_names(template: str) -> set[str] | None:
+    """Return placeholder names, or None when braces are unbalanced or nested."""
+    names: set[str] = set()
+    index = 0
+    while index < len(template):
+        if template[index] == "{":
+            end = template.find("}", index + 1)
+            if end == -1:
+                return None
+            name = template[index + 1:end]
+            if not name or "{" in name or any(char.isspace() for char in name):
+                return None
+            names.add(name)
+            index = end + 1
+            continue
+        if template[index] == "}":
+            return None
+        index += 1
+    return names
+
+
+def _render_greeting(account: CallContext) -> str:
+    """Use a caller greeting only when it names debtor_name and company_name. Otherwise use the default."""
+    override = (account.greetingTemplate or "").strip()
+    template = GREETING_TEMPLATE
+    if override:
+        names = _greeting_placeholder_names(override)
+        if names is not None and names <= _GREETING_PLACEHOLDER_NAMES:
+            template = override
+    values = {
+        "debtor_name": account.debtorName,
+        "company_name": account.companyName,
+    }
+    return _GREETING_PLACEHOLDER_RE.sub(lambda match: values[match.group(1)], template)
+
+
+def _prompt_values(account: CallContext, current_date: str, current_time: str) -> dict[str, str]:
+    return {
+        "current_date": current_date,
+        "current_time": current_time,
+        "account_id": account.accountId,
+        "debtor_name": account.debtorName,
+        "company_name": account.companyName,
+        "original_creditor": account.originalCreditor,
+        "outstanding_balance": f"{account.currentBalance:,.2f}",
+        "days_past_due": str(account.daysPastDue),
+        "max_discount_percent": str(account.maxDiscountPercent),
+    }
+
+
+def _build_instructions(account: CallContext, current_date: str, current_time: str) -> str:
+    values = _prompt_values(account, current_date, current_time)
+    instructions = _fill_known_placeholders(COLLECTION_AGENT_SYSTEM_PROMPT, values)
+    notes = (account.customPrompt or "").strip()
+    if notes:
+        instructions += "\n\nOperator notes:\n" + _fill_known_placeholders(notes[:_OPERATOR_NOTES_LIMIT], values)
+    if current_date not in instructions:
+        instructions += f"\n\nTEMPORAL CONTEXT:\n- Today's Date: {current_date}\n- Current Time: {current_time}"
+    return instructions
+
+
 class CollectionAssistant(Agent):
-    def __init__(self, account: CallContext, ctx: JobContext):
+    def __init__(self, account: CallContext, ctx: JobContext, call_log: CallLogger | None = None):
         now = datetime.now()
         current_date_str = now.strftime("%A, %B %d, %Y")
         current_time_str = now.strftime("%I:%M %p")
-
-        template = (
-            account.customPrompt.strip()
-            if account.customPrompt and account.customPrompt.strip()
-            else COLLECTION_AGENT_SYSTEM_PROMPT
-        )
-        format_vars = {
-            "current_date": current_date_str,
-            "current_time": current_time_str,
-            "account_id": account.accountId,
-            "debtor_name": account.debtorName,
-            "company_name": account.companyName,
-            "original_creditor": account.originalCreditor,
-            "outstanding_balance": f"{account.currentBalance:,.2f}",
-            "days_past_due": str(account.daysPastDue),
-            "max_discount_percent": str(account.maxDiscountPercent),
-        }
-        instructions = template
-        for k, v in format_vars.items():
-            instructions = instructions.replace(f"{{{k}}}", v)
-
-        # Guarantee live temporal context is present even if a custom prompt omitted the placeholders
-        if current_date_str not in instructions:
-            instructions += f"\n\nTEMPORAL CONTEXT:\n- Today's Date: {current_date_str}\n- Current Time: {current_time_str}"
-
-        super().__init__(instructions=instructions)
+        super().__init__(instructions=_build_instructions(account, current_date_str, current_time_str))
         self.account = account
         self.ctx = ctx
+        self.call_log = call_log
 
-    async def on_enter(self) -> None:
-        active_greeting = (
-            self.account.greetingTemplate.strip()
-            if self.account.greetingTemplate and self.account.greetingTemplate.strip()
-            else GREETING_TEMPLATE
-        )
-        greeting_text = (
-            active_greeting.format(
-                debtor_name=self.account.debtorName,
-                company_name=self.account.companyName,
-            )
-            if "{company_name}" in active_greeting
-            else active_greeting.format(debtor_name=self.account.debtorName)
-        )
-        logger.info("CollectionAssistant on_enter: sending greeting: '%s'", greeting_text)
-        self.session.say(greeting_text)
+    def _record_committed(self, tool_name: str) -> None:
+        if self.call_log is not None and tool_name in _TOOL_DISPOSITION_MAP:
+            self.call_log.record_tool(tool_name)
 
     async def sync_crm(self, path: str, payload: dict) -> bool:
         key = os.getenv("CRM_AGENT_API_KEY")
@@ -283,7 +341,13 @@ class CollectionAssistant(Agent):
             "accountId": self.account.accountId,
             "amount": amount, "date": payment_date, "method": payment_method,
         })
-        return "Promise to pay saved." if saved else "Could not save the promise. Do not claim it is scheduled."
+        if not saved:
+            return "Could not save the promise. Do not claim it is scheduled."
+        self._record_committed("record_promise_to_pay")
+        if self.call_log is not None:
+            self.call_log.amount_promised = amount
+            self.call_log.promised_date = payment_date
+        return "Promise to pay saved."
 
     @function_tool(description="Calculate a settlement within the account's authorized discount cap.")
     async def calculate_settlement_discount(self, discount_percent: float) -> str:
@@ -310,7 +374,10 @@ class CollectionAssistant(Agent):
             "monthlyAmount": monthly_amount, "months": number_of_months,
             "startDate": start_date, "total": total,
         })
-        return "Payment plan saved." if saved else "Could not save the plan. Do not claim it is configured."
+        if not saved:
+            return "Could not save the plan. Do not claim it is configured."
+        self._record_committed("setup_installment_plan")
+        return "Payment plan saved."
 
     @function_tool(description="Record a borrower dispute or hardship for specialist review.")
     async def log_dispute_or_hardship(
@@ -321,7 +388,10 @@ class CollectionAssistant(Agent):
         saved = await self.sync_crm(f"accounts/{quote(self.account.accountId, safe='')}/flag", {
             "category": category, "notes": notes,
         })
-        return "Account flagged for review." if saved else "Could not save the flag. Do not claim a hold was applied."
+        if not saved:
+            return "Could not save the flag. Do not claim a hold was applied."
+        self._record_committed("log_dispute_or_hardship")
+        return "Account flagged for review."
 
     @function_tool(description="End the call when requested, on wrong number or voicemail, or after saying goodbye.")
     async def end_call(self, context: RunContext) -> None:
@@ -596,29 +666,6 @@ async def entrypoint(ctx: JobContext):
             def on_session_err(ev):
                 logger.error("Session error event: %s", ev)
 
-            @session.on("function_tools_executed")
-            def on_tools_executed(ev):
-                try:
-                    calls = getattr(ev, "function_calls", ev)
-                    if isinstance(calls, (list, tuple)):
-                        for tool in calls:
-                            name = getattr(tool, "name", None) or getattr(tool, "function_name", "")
-                            if name:
-                                call_log.record_tool(name)
-                                # Capture promise-to-pay amounts from tool args
-                                if name == "record_promise_to_pay":
-                                    args = getattr(tool, "arguments", None) or getattr(tool, "raw_arguments", "{}")
-                                    if isinstance(args, str):
-                                        try:
-                                            args = json.loads(args)
-                                        except (json.JSONDecodeError, TypeError):
-                                            args = {}
-                                    if isinstance(args, dict):
-                                        call_log.amount_promised = args.get("amount")
-                                        call_log.promised_date = args.get("payment_date")
-                except Exception as err:
-                    logger.debug("Error processing tools executed: %s", err)
-
         if account.phone_number:
             caller_number = os.getenv("LIVEKIT_SIP_CALLER_NUMBER", "+19897474190")
             logger.info("Placing SIP call: trunk_id=%s, caller_number=%s, destination=%s", trunk_id, caller_number, account.phone_number)
@@ -671,7 +718,7 @@ async def entrypoint(ctx: JobContext):
         if not is_console and account.participantIdentity:
             room_opts.participant_identity = account.participantIdentity
 
-        assistant = CollectionAssistant(account, ctx)
+        assistant = CollectionAssistant(account, ctx, call_log)
         logger.info("Starting AgentSession for room %s (is_console=%s)", room_name, is_console)
         await session.start(
             room=ctx.room,
@@ -679,6 +726,9 @@ async def entrypoint(ctx: JobContext):
             room_options=room_opts,
             record=False,
         )
+        greeting_text = _render_greeting(account)
+        logger.info("Speaking greeting: '%s'", greeting_text)
+        await session.say(greeting_text)
         await asyncio.wait_for(finished.wait(), timeout=900)
     except api.TwirpError as error:
         call_log.call_status = "FAILED"
