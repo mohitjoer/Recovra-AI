@@ -1,19 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { getSessionUser } from '@/lib/agent-auth';
 import { getLiveKitClients } from '@/lib/livekit-server';
+import { CallRecord } from '@/lib/types';
+
+function sessionUserId(user: unknown): string {
+  if (!user || typeof user !== 'object' || !('id' in user)) return '';
+  const id = (user as { id?: unknown }).id;
+  if (typeof id !== 'string' && typeof id !== 'number') return '';
+  return String(id).trim();
+}
+
+const DISPATCH_ROOM = /^call-[0-9a-f]{8}-[0-9a-f]{3}$/i;
+
+function recordedRoomName(call: CallRecord): string | null {
+  const withField = call as CallRecord & { roomName?: unknown };
+  const candidates = [
+    typeof withField.roomName === 'string' ? withField.roomName.trim() : '',
+    /(?:^|\s)room:(\S+)/.exec(call.summary || '')?.[1] ?? '',
+  ];
+  return candidates.find((name) => DISPATCH_ROOM.test(name)) ?? null;
+}
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: req.headers });
-    if (!session?.user) {
+    const sessionUser = await getSessionUser(req);
+    const userId = sessionUserId(sessionUser);
+    if (!userId) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
-    const roomName = searchParams.get('roomName');
+    const roomName = searchParams.get('roomName')?.trim() ?? '';
+    const accountId = searchParams.get('accountId')?.trim() ?? '';
+    if (!accountId || !roomName) {
+      return NextResponse.json({ error: 'accountId and roomName are required' }, { status: 400 });
+    }
 
-    if (!roomName) {
-      return NextResponse.json({ error: 'roomName parameter is required' }, { status: 400 });
+    const account = await db.getAccountById(accountId, userId);
+    if (!account) {
+      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+
+    const calls = await db.getCalls(userId);
+    const owned = calls.some(
+      (call) =>
+        call.accountId === account.id &&
+        call.status === 'IN_PROGRESS' &&
+        recordedRoomName(call) === roomName
+    );
+    if (!owned) {
+      return NextResponse.json({ error: 'Call not found' }, { status: 404 });
     }
 
     const { roomServiceClient } = getLiveKitClients();
@@ -29,7 +66,6 @@ export async function GET(req: NextRequest) {
       const agent = participants.find((p) => p.identity.includes('agent') || (p as any).isAgent);
 
       if (borrower) {
-        // ParticipantState: 0: JOINING, 1: JOINED, 2: ACTIVE, 3: DISCONNECTED
         const stateStr = String(borrower.state);
         if (stateStr === 'ACTIVE' || stateStr === 'JOINED' || borrower.state === 1 || borrower.state === 2) {
           return NextResponse.json({
@@ -52,7 +88,6 @@ export async function GET(req: NextRequest) {
         agentConnected: !!agent,
       });
     } catch {
-      // Room ended or not found
       return NextResponse.json({ status: 'ENDED', active: false });
     }
   } catch (err: any) {

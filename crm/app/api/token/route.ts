@@ -1,13 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessToken, RoomAgentDispatch, RoomConfiguration, TrackSource } from 'livekit-server-sdk';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getSessionUser } from '@/lib/agent-auth';
+import { Account } from '@/lib/types';
+
+const E164 = /^\+[1-9]\d{7,14}$/;
+
+function sessionUserId(user: unknown): string {
+  if (!user || typeof user !== 'object' || !('id' in user)) return '';
+  const id = (user as { id?: unknown }).id;
+  if (typeof id !== 'string' && typeof id !== 'number') return '';
+  return String(id).trim();
+}
+
+function toE164(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (!cleaned) return null;
+  const formatted = cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+  return E164.test(formatted) ? formatted : null;
+}
+
+function spokenBalance(account: Account): number {
+  const overdue = account.overdueAmount;
+  if (typeof overdue === 'number' && Number.isFinite(overdue) && overdue > 0) return overdue;
+  return account.currentBalance;
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: req.headers });
-    if (!session?.user) {
+    const sessionUser = await getSessionUser(req);
+    const userId = sessionUserId(sessionUser);
+    if (!userId) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
@@ -19,6 +44,7 @@ export async function POST(req: NextRequest) {
     ) {
       return NextResponse.json({ error: 'A valid accountId is required' }, { status: 400 });
     }
+    const accountId = body.accountId.trim();
 
     const apiKey = process.env.LIVEKIT_API_KEY?.trim();
     const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
@@ -34,12 +60,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Voice service is not configured' }, { status: 503 });
     }
 
-    const account = await db.getAccountById(body.accountId);
+    const account = await db.getAccountById(accountId, userId);
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
     }
     if (
-      account.id !== body.accountId ||
+      account.id !== accountId ||
       [account.name, account.originalCreditor].some(
         (value) => typeof value !== 'string' || !value.trim() || value.length > 200
       ) ||
@@ -52,19 +78,16 @@ export async function POST(req: NextRequest) {
     }
 
     const mode = body.mode === 'browser' ? 'browser' : 'phone';
-    let rawPhone = typeof body.phoneNumber === 'string' && body.phoneNumber.trim() ? body.phoneNumber.trim() : account.phone?.trim();
     let formattedPhone: string | undefined;
-
     if (mode === 'phone') {
-      if (!rawPhone) {
+      const storedPhone = account.phone?.trim() ?? '';
+      if (!storedPhone) {
         return NextResponse.json({ error: 'Account does not have a valid phone number for outbound calling' }, { status: 400 });
       }
-      // Sanitize phone number to E.164
-      const cleaned = rawPhone.replace(/[\s\-()]/g, '');
-      const phoneCandidate = cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
-      if (!/^\+[1-9]\d{7,14}$/.test(phoneCandidate)) {
+      const phoneCandidate = toE164(storedPhone);
+      if (!phoneCandidate) {
         return NextResponse.json(
-          { error: `Invalid phone format: ${rawPhone}. Outbound calls require E.164 format (e.g. +19897474190).` },
+          { error: `Invalid phone format: ${storedPhone}. Outbound calls require E.164 format (e.g. +15555550100).` },
           { status: 400 }
         );
       }
@@ -75,15 +98,9 @@ export async function POST(req: NextRequest) {
     const participantName = `operator-${randomUUID()}`;
     const borrowerIdentity = `borrower-${account.id}`;
 
-    const settings = await db.getQueueSettings();
+    const settings = await db.getQueueSettings(userId);
     const companyName = settings.companyName || settings.brandName || 'Recovra';
-
-    const dueAmount =
-      typeof body.dueAmount === 'number' && body.dueAmount >= 0
-        ? body.dueAmount
-        : account.overdueAmount != null && account.overdueAmount > 0
-        ? account.overdueAmount
-        : account.currentBalance;
+    const dueAmount = spokenBalance(account);
 
     const metadataPayload: Record<string, unknown> = {
       accountId: account.id,

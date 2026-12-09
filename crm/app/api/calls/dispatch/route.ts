@@ -1,52 +1,68 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getSessionUser } from '@/lib/agent-auth';
 import { getLiveKitClients } from '@/lib/livekit-server';
-import { CallRecord, QueuedCall } from '@/lib/types';
+import { Account, CallRecord, QueuedCall } from '@/lib/types';
+
+const E164 = /^\+[1-9]\d{7,14}$/;
+
+function sessionUserId(user: unknown): string {
+  if (!user || typeof user !== 'object' || !('id' in user)) return '';
+  const id = (user as { id?: unknown }).id;
+  if (typeof id !== 'string' && typeof id !== 'number') return '';
+  return String(id).trim();
+}
+
+function toE164(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (!cleaned) return null;
+  const formatted = cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+  return E164.test(formatted) ? formatted : null;
+}
+
+function spokenBalance(account: Account): number {
+  const overdue = account.overdueAmount;
+  if (typeof overdue === 'number' && Number.isFinite(overdue) && overdue > 0) return overdue;
+  return account.currentBalance;
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: req.headers });
-    if (!session?.user) {
+    const sessionUser = await getSessionUser(req);
+    const userId = sessionUserId(sessionUser);
+    if (!userId) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
     const body = await req.json().catch(() => null);
-    if (!body || typeof body.accountId !== 'string' || !body.accountId.trim()) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof (body as { accountId?: unknown }).accountId !== 'string') {
+      return NextResponse.json({ error: 'Valid accountId is required' }, { status: 400 });
+    }
+    const accountId = (body as { accountId: string }).accountId.trim();
+    if (!accountId) {
       return NextResponse.json({ error: 'Valid accountId is required' }, { status: 400 });
     }
 
-    const userId = (session.user as any).id?.toString();
-    const account = await db.getAccountById(body.accountId, userId);
+    const account = await db.getAccountById(accountId, userId);
     if (!account) {
       return NextResponse.json({ error: 'Account not found or access denied' }, { status: 404 });
     }
 
-    const rawPhone = typeof body.phoneNumber === 'string' && body.phoneNumber.trim()
-      ? body.phoneNumber.trim()
-      : account.phone?.trim();
-
-    if (!rawPhone) {
-      return NextResponse.json({ error: 'No phone number provided for outbound call' }, { status: 400 });
+    const storedPhone = account.phone?.trim() ?? '';
+    if (!storedPhone) {
+      return NextResponse.json({ error: 'No phone number on this account for an outbound call' }, { status: 400 });
     }
-
-    // Format phone to E.164
-    const cleaned = rawPhone.replace(/[\s\-()]/g, '');
-    const formattedPhone = cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
-    if (!/^\+[1-9]\d{7,14}$/.test(formattedPhone)) {
+    const formattedPhone = toE164(storedPhone);
+    if (!formattedPhone) {
       return NextResponse.json(
-        { error: `Invalid phone format: ${rawPhone}. Outbound calls require E.164 format (e.g. +19897474190).` },
+        { error: `Invalid phone format: ${storedPhone}. Outbound calls require E.164 format (e.g. +15555550100).` },
         { status: 400 }
       );
     }
 
-    const dueAmount =
-      typeof body.dueAmount === 'number' && body.dueAmount >= 0
-        ? body.dueAmount
-        : account.overdueAmount != null && account.overdueAmount > 0
-        ? account.overdueAmount
-        : account.currentBalance;
+    const dueAmount = spokenBalance(account);
 
     const { agentDispatchClient } = getLiveKitClients();
     const agentName = (process.env.LIVEKIT_AGENT_NAME ?? 'recovra-collection-agent').trim();
@@ -55,6 +71,7 @@ export async function POST(req: NextRequest) {
 
     const settings = await db.getQueueSettings(userId);
     const companyName = settings.companyName || settings.brandName || 'Recovra';
+    const balanceLabel = dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     const metadata = JSON.stringify({
       accountId: account.id,
@@ -72,10 +89,9 @@ export async function POST(req: NextRequest) {
 
     const dispatch = await agentDispatchClient.createDispatch(roomName, agentName, { metadata });
 
-    // Append operational note to debtor dossier audit trail
     const callNote = {
       id: `n-${Date.now()}`,
-      text: `Autonomous collection call dispatched to ${formattedPhone} on due balance of $${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+      text: `Autonomous collection call dispatched to ${formattedPhone} on due balance of $${balanceLabel}.`,
       date: new Date().toISOString().split('T')[0],
       author: 'AI Voice Engine',
     };
@@ -88,9 +104,8 @@ export async function POST(req: NextRequest) {
       userId
     );
 
-    // Record active call in calls collection so it immediately appears in /logs
     const newCall: CallRecord = {
-      id: `CALL-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: await db.createCallId(),
       userId,
       accountId: account.id,
       debtorName: account.name,
@@ -102,11 +117,10 @@ export async function POST(req: NextRequest) {
       complianceScore: 100,
       miniMirandaPassed: true,
       transcript: [],
-      summary: `Autonomous collection call dispatched on due balance of $${dueAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+      summary: `room:${roomName} Autonomous collection call dispatched on due balance of $${balanceLabel}.`,
     };
     await db.addCall(newCall, userId);
 
-    // Record in queued_calls so it immediately appears in /queue under Dialing
     const existingQueueList = await db.getQueuedCalls(userId);
     const existingQueue = existingQueueList.find((q) => q.accountId === account.id);
     const attemptCount = (existingQueue?.attemptCount || 0) + 1;
