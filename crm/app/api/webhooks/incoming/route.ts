@@ -2,20 +2,25 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { InboundClientPayload } from '@/lib/types';
 
-// CORS response helper
-function corsHeaders() {
-  return {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-webhook-secret, x-api-key',
-  };
-}
+const MAX_WEBHOOK_BATCH = 100;
 
-export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: corsHeaders(),
-  });
+function webhookSecret(req: NextRequest): string {
+  const authHeader = req.headers.get('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+
+  const headerSecret = req.headers.get('x-webhook-secret');
+  if (headerSecret) {
+    return headerSecret.trim();
+  }
+
+  const apiKey = req.headers.get('x-api-key');
+  if (apiKey) {
+    return apiKey.trim();
+  }
+
+  return '';
 }
 
 export async function POST(req: NextRequest) {
@@ -25,27 +30,15 @@ export async function POST(req: NextRequest) {
     req.headers.get('x-real-ip') ||
     'external';
 
-  // 1. Authenticate via Bearer Token, Custom Header, or URL Query
-  let key = '';
-  const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
-    key = authHeader.slice(7).trim();
-  } else if (req.headers.get('x-webhook-secret')) {
-    key = req.headers.get('x-webhook-secret')!.trim();
-  } else if (req.headers.get('x-api-key')) {
-    key = req.headers.get('x-api-key')!.trim();
-  } else {
-    const { searchParams } = new URL(req.url);
-    key = (searchParams.get('key') || searchParams.get('secret') || '').trim();
-  }
+  const key = webhookSecret(req);
 
   if (!key) {
     return NextResponse.json(
       {
-        error: 'Missing authentication. Pass your Webhook Secret via Authorization: Bearer <KEY> or x-webhook-secret header.',
+        error: 'Missing authentication. Pass your Webhook Secret via Authorization: Bearer <KEY>, x-webhook-secret, or x-api-key.',
         code: 'UNAUTHORIZED',
       },
-      { status: 401, headers: corsHeaders() }
+      { status: 401 }
     );
   }
 
@@ -56,11 +49,10 @@ export async function POST(req: NextRequest) {
         error: 'Invalid Webhook Secret Key. Verify your secret in the Webhooks section.',
         code: 'INVALID_CREDENTIALS',
       },
-      { status: 401, headers: corsHeaders() }
+      { status: 401 }
     );
   }
 
-  // 2. Parse Incoming Payload
   let rawBody: any;
   try {
     rawBody = await req.json();
@@ -78,11 +70,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       { error: 'Malformed JSON payload. Expected valid application/json body.', code: 'BAD_REQUEST' },
-      { status: 400, headers: corsHeaders() }
+      { status: 400 }
     );
   }
 
-  // Support batch or single item ingestion
   const items: InboundClientPayload[] = Array.isArray(rawBody)
     ? rawBody
     : Array.isArray(rawBody.clients)
@@ -91,10 +82,20 @@ export async function POST(req: NextRequest) {
     ? rawBody.data
     : [rawBody];
 
+  if (items.length > MAX_WEBHOOK_BATCH) {
+    return NextResponse.json(
+      {
+        error: 'Batch exceeds the maximum of 100 records.',
+        code: 'PAYLOAD_TOO_LARGE',
+      },
+      { status: 413 }
+    );
+  }
+
   if (items.length === 0) {
     return NextResponse.json(
       { error: 'Payload must contain at least one client record.', code: 'EMPTY_PAYLOAD' },
-      { status: 400, headers: corsHeaders() }
+      { status: 400 }
     );
   }
 
@@ -104,7 +105,6 @@ export async function POST(req: NextRequest) {
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
 
-    // Normalize field variations (e.g. name / clientName / debtorName)
     const name = item.name || (item as any).clientName || (item as any).debtorName || (item as any).fullName;
     const phone = item.phoneNumber || item.phone || (item as any).mobile || (item as any).cell;
     const email = item.email || (item as any).clientEmail || '';
@@ -116,7 +116,6 @@ export async function POST(req: NextRequest) {
       item.predueAmount ?? (item as any).predue_amount ?? (item as any).predue ?? (item as any).upcoming_due ?? 0
     );
 
-    // Extract metadata and user id
     const externalUserId = (
       item.metadata?.userId ||
       (item.metadata as any)?.user_id ||
@@ -182,7 +181,6 @@ export async function POST(req: NextRequest) {
     executionTimeMs: durationMs,
   };
 
-  // 3. Log the Webhook Event into MongoDB
   await db.addWebhookLog({
     userId,
     timestamp: new Date().toISOString(),
@@ -204,6 +202,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json(responseData, {
     status: statusCode,
-    headers: corsHeaders(),
   });
 }
