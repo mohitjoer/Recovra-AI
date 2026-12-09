@@ -25,6 +25,20 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
 
+    const promptFields = [
+      ['customPrompt', body.customPrompt],
+      ['greetingTemplate', body.greetingTemplate],
+    ] as const;
+    const tooLong = promptFields
+      .filter(([, value]) => typeof value === 'string' && value.length > 2000)
+      .map(([name]) => name);
+    if (tooLong.length > 0) {
+      return NextResponse.json(
+        { error: `${tooLong.join(' and ')} must be at most 2000 characters.` },
+        { status: 400 }
+      );
+    }
+
     const updates: any = {};
     if (typeof body.reattemptIntervalMinutes === 'number' && body.reattemptIntervalMinutes > 0) {
       updates.reattemptIntervalMinutes = Math.round(body.reattemptIntervalMinutes);
