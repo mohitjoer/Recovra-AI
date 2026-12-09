@@ -6,9 +6,12 @@ try {
   dns.setDefaultResultOrder('ipv4first');
 } catch {}
 
-const uri =
-  process.env.MONGODB_URI ||
-  'mongodb+srv://Vercel-Admin-atlas-citron-school:cNphrvKaTdiDGY1B@atlas-citron-school.9qebpci.mongodb.net/?retryWrites=true&w=majority';
+const uri = process.env.MONGODB_URI;
+if (!uri) {
+  throw new Error(
+    'MONGODB_URI is required. Set MONGODB_URI before starting the application.',
+  );
+}
 
 const options = {
   family: 4,

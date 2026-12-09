@@ -21,7 +21,7 @@ export function getSmtpConfig(): SmtpConfigStatus {
   const host = process.env.SMTP_HOST || 'smtp.gmail.com';
   const port = parseInt(process.env.SMTP_PORT || '465', 10);
   const user = process.env.SMTP_USER || '';
-  const from = process.env.SMTP_FROM || user || 'Recovra <recovraai@gmail.com>';
+  const from = process.env.SMTP_FROM || user || 'Recovra <noreply@example.com>';
   const pass = process.env.SMTP_PASS || '';
 
   return {
@@ -329,7 +329,7 @@ export async function sendPostCallDebtorEmail({
   `;
 
   const config = getSmtpConfig();
-  const brandSender = `"${companyName}" <${config.user || 'recovraai@gmail.com'}>`;
+  const brandSender = `"${companyName}" <${config.user || 'noreply@example.com'}>`;
 
   return sendEmail({
     from: brandSender,
