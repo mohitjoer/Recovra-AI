@@ -21,12 +21,42 @@ const {
 } = require('@modelcontextprotocol/sdk/types.js');
 const { MongoClient } = require('mongodb');
 
-const MONGODB_URI =
-  process.env.MONGODB_URI ||
-  'mongodb+srv://Vercel-Admin-atlas-citron-school:cNphrvKaTdiDGY1B@atlas-citron-school.9qebpci.mongodb.net/?retryWrites=true&w=majority';
 const DB_NAME = 'collection_crm';
 
+function requireMongoUri() {
+  const uri = typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
+  if (!uri) {
+    throw new Error('MONGODB_URI is required');
+  }
+  return uri;
+}
+
+// Throw at startup, before any client is constructed.
+const MONGODB_URI = requireMongoUri();
+
 let mongoClient = null;
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tenantUserId() {
+  const userId = process.env.RECOVRA_USER_ID;
+  if (typeof userId !== 'string') return '';
+  return userId.trim();
+}
+
+function missingTenantResult() {
+  return {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({ error: 'RECOVRA_USER_ID is required' }),
+      },
+    ],
+    isError: true,
+  };
+}
 
 async function getDb() {
   if (!mongoClient) {
@@ -42,10 +72,13 @@ function cleanDoc(doc) {
   return rest;
 }
 
-// Helper: Calculate dashboard and portfolio metrics
-async function calculateDashboardOverview(days = 30, userId = null) {
+// Helper: Calculate dashboard and portfolio metrics for one tenant.
+async function calculateDashboardOverview(days = 30, userId) {
+  if (typeof userId !== 'string' || userId.trim() === '') {
+    throw new Error('RECOVRA_USER_ID is required');
+  }
   const db = await getDb();
-  const query = userId ? { userId } : {};
+  const query = { userId };
   const [accounts, calls, queuedCalls] = await Promise.all([
     db.collection('accounts').find(query).toArray(),
     db.collection('calls').find(query).sort({ startTime: -1 }).toArray(),
@@ -324,16 +357,20 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
   };
 });
 
-// Handle tool execution
+// Handle tool execution. Tenant scope comes only from RECOVRA_USER_ID.
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const userId = tenantUserId();
+  if (!userId) {
+    return missingTenantResult();
+  }
+
   const { name, arguments: args = {} } = request.params;
-  const db = await getDb();
 
   try {
+    const db = await getDb();
     switch (name) {
       case 'get_dashboard_summary': {
         const days = typeof args.days === 'number' ? args.days : 30;
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
         const data = await calculateDashboardOverview(days, userId);
         return {
           content: [
@@ -346,11 +383,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_customers': {
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
-        const filter = {};
-        if (userId) {
-          filter.userId = userId;
-        }
+        const filter = { userId };
 
         if (args.status) {
           filter.status = args.status;
@@ -361,8 +394,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (typeof args.minDaysPastDue === 'number') {
           filter.daysPastDue = { $gte: args.minDaysPastDue };
         }
-        if (args.query && typeof args.query === 'string') {
-          const regex = new RegExp(args.query.trim(), 'i');
+        if (typeof args.query === 'string' && args.query.trim()) {
+          const regex = new RegExp(escapeRegExp(args.query.trim()), 'i');
           filter.$or = [
             { id: regex },
             { name: regex },
@@ -394,7 +427,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_customer_detail': {
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
         const identifier = (args.identifier || '').trim();
         if (!identifier) {
           return {
@@ -408,10 +440,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           };
         }
 
-        const regex = new RegExp(`^${identifier}$`, 'i');
-        const partialRegex = new RegExp(identifier, 'i');
+        const escaped = escapeRegExp(identifier);
+        const regex = new RegExp(`^${escaped}$`, 'i');
+        const partialRegex = new RegExp(escaped, 'i');
 
         const accountQuery = {
+          userId,
           $or: [
             { id: regex },
             { name: regex },
@@ -421,9 +455,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             { name: partialRegex },
           ],
         };
-        if (userId) {
-          accountQuery.userId = userId;
-        }
 
         // Search account by ID, exact name, or partial name/phone scoped to user
         const account = await db.collection('accounts').findOne(accountQuery);
@@ -446,11 +477,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         // Fetch associated calls
         const callsQuery = {
+          userId,
           $or: [{ accountId: cleanedAccount.id }, { debtorName: cleanedAccount.name }],
         };
-        if (userId) {
-          callsQuery.userId = userId;
-        }
 
         const calls = await db
           .collection('calls')
@@ -459,10 +488,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           .toArray();
 
         // Fetch associated queued calls if any
-        const queuedQuery = { accountId: cleanedAccount.id };
-        if (userId) {
-          queuedQuery.userId = userId;
-        }
+        const queuedQuery = { userId, accountId: cleanedAccount.id };
         const queuedCall = await db.collection('queued_calls').findOne(queuedQuery);
 
         return {
@@ -486,11 +512,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_delinquency_and_aging': {
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
-        const accounts = await db
-          .collection('accounts')
-          .find(userId ? { userId } : {})
-          .toArray();
+        const accounts = await db.collection('accounts').find({ userId }).toArray();
 
         const totalBalance = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
@@ -555,11 +577,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_calls_and_telemetry': {
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
-        const filter = {};
-        if (userId) {
-          filter.userId = userId;
-        }
+        const filter = { userId };
         if (args.accountId) {
           filter.accountId = args.accountId;
         }
@@ -589,10 +607,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         });
 
         // Summary counts
-        const allCalls = await db
-          .collection('calls')
-          .find(userId ? { userId } : {})
-          .toArray();
+        const allCalls = await db.collection('calls').find({ userId }).toArray();
         const dispositionCounts = {};
         allCalls.forEach((c) => {
           const disp = c.disposition || 'UNKNOWN';
@@ -619,18 +634,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_recovery_queue': {
-        const userId = args.userId || process.env.RECOVRA_USER_ID || null;
-        const filter = {};
-        if (userId) {
-          filter.userId = userId;
-        }
+        const filter = { userId };
         if (args.status) {
           filter.status = args.status;
         }
 
         const [queuedCalls, settings] = await Promise.all([
           db.collection('queued_calls').find(filter).sort({ nextAttemptAt: 1 }).toArray(),
-          db.collection('settings').findOne({ id: userId ? `user_${userId}` : 'global' }),
+          db.collection('settings').findOne({ id: `user_${userId}` }),
         ]);
 
         return {
