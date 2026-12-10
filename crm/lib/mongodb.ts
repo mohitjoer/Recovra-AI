@@ -6,9 +6,12 @@ try {
   dns.setDefaultResultOrder('ipv4first');
 } catch {}
 
-const uri =
-  process.env.MONGODB_URI ||
-  '';
+const uri = process.env.MONGODB_URI;
+if (!uri) {
+  throw new Error(
+    'MONGODB_URI is required. Set MONGODB_URI before starting the application.',
+  );
+}
 
 const options = {
   family: 4,

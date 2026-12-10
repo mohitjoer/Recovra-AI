@@ -22,8 +22,10 @@ const {
 const { MongoClient } = require('mongodb');
 
 const MONGODB_URI =
-  process.env.MONGODB_URI ||
-  '';
+  typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
+if (!MONGODB_URI) {
+  throw new Error('MONGODB_URI is required. Set MONGODB_URI before starting the MCP server.');
+}
 const DB_NAME = 'collection_crm';
 
 let mongoClient = null;
